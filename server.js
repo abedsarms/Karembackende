@@ -1039,7 +1039,8 @@ const persistTask = (key) => {
 };
 function tadsHookUrl(req) {
   if (!TADS.secret) { TADS.secret = crypto.randomBytes(16).toString('hex'); saveSetting('tadsSecret', TADS.secret); }
-  return `${baseUrl(req)}/api/tads/${TADS.secret}`;
+  const base = baseUrl(req).replace(/^http:\/\/(?!localhost|127\.|\[::1\])/, 'https://'); // public hosts are always https (a POST would be lost on an http→https redirect)
+  return `${base}/api/tads/${TADS.secret}`;
 }
 H_.adminTasks = (c) => {
   const t = now();
