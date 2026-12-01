@@ -241,13 +241,14 @@
     $('subsTable').replaceChildren(table(['#', 'وضعیت', 'پاداش', 'کانال', 'لینک عضویت', 'عضو فعلی (از ثبت‌شده‌ها)', 'پرداختی'],
       subs.map((t) => [num(t.key), state(t), num(rewardTxt(t), 'gold'), num(t.channel), shortUrl(t.url), num(String(t.subscribed)), num(t.rewardType === 'coins' ? t.paid + ' 🪙' : stars(t.paid))]), (i) => openTask(subs[i])));
     $('setLimit').value = r.settings.perTaskLimit; $('setWindow').value = r.settings.windowH; $('setSpinAd').value = r.settings.spinAdUrl || ''; $('setPayStars').value = r.settings.payUrlStars || '{profile}'; $('setPayGift').value = r.settings.payUrlGift || '{profile}';
+    $('setTadsId').value = r.settings.tadsId || ''; $('setTadsCoins').value = r.settings.tadsCoins; $('setTadsCooldown').value = r.settings.tadsCooldown; $('setTadsDaily').value = r.settings.tadsDaily; $('setTadsHook').value = r.settings.tadsHookUrl || '';
     $('adsHint').textContent = 'برای ویرایش، روی هر ردیف کلیک کنید. تغییرات تا حدود یک دقیقه بعد در مینی‌اپ کاربران اعمال می‌شود. تسک غیرفعال برای کاربران مخفی می‌شود.';
   }
   $('addAd').addEventListener('click', () => openTask(null, 'ad'));
   $('addSub').addEventListener('click', () => openTask(null, 'sub'));
   $('settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (await guard(() => api('/api/admin/settings', { perTaskLimit: parseInt($('setLimit').value, 10), windowH: parseInt($('setWindow').value, 10), spinAdUrl: $('setSpinAd').value.trim(), payUrlStars: $('setPayStars').value.trim(), payUrlGift: $('setPayGift').value.trim() }))) { toast('ذخیره شد', 'good'); loadAds(); }
+    if (await guard(() => api('/api/admin/settings', { perTaskLimit: parseInt($('setLimit').value, 10), windowH: parseInt($('setWindow').value, 10), spinAdUrl: $('setSpinAd').value.trim(), payUrlStars: $('setPayStars').value.trim(), payUrlGift: $('setPayGift').value.trim(), tadsId: $('setTadsId').value.trim(), tadsCoins: parseInt($('setTadsCoins').value, 10) || 0, tadsCooldown: parseInt($('setTadsCooldown').value, 10) || 0, tadsDaily: parseInt($('setTadsDaily').value, 10) || 0 }))) { toast('ذخیره شد', 'good'); loadAds(); }
   });
 
   function openTask(t, type) {

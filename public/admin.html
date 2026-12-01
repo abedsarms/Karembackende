@@ -87,6 +87,11 @@
                     <label>لینک تبلیغ گردونه شانس (بعد از چرخش)<input id="setSpinAd" type="url" dir="ltr" placeholder="https://…"></label>
                     <label>لینک «ارسال استارز» در تب برداشت‌ها (پیش‌فرض: پروفایل کاربر). می‌توانید {profile} {uid} {username} بگذارید<input id="setPayStars" type="text" dir="ltr" placeholder="{profile}"></label>
                     <label>لینک «خرید/ارسال گیفت» در تب برداشت‌ها (پیش‌فرض: پروفایل کاربر)<input id="setPayGift" type="text" dir="ltr" placeholder="{profile}"></label>
+                    <label>شناسه‌ی ویجت TADS (برای نمایش تبلیغ حامی در صفحه‌ی اصلی؛ خالی = خاموش)<input id="setTadsId" type="text" inputmode="numeric" dir="ltr" placeholder="13628"></label>
+                    <label>پاداش هر کلیک تایید‌شده‌ی TADS (🪙 سکه؛ ۰ = بدون پاداش)<input id="setTadsCoins" type="number" min="0" max="1000" dir="ltr"></label>
+                    <label>حداقل فاصله بین دو پاداش TADS برای یک کاربر (ثانیه)<input id="setTadsCooldown" type="number" min="0" max="86400" dir="ltr"></label>
+                    <label>حداکثر پاداش TADS در ۲۴ ساعت برای هر کاربر<input id="setTadsDaily" type="number" min="0" max="1000" dir="ltr"></label>
+                    <label>آدرس Webhook برای TADS (محرمانه؛ در فرم ویجت، فیلد Webhook URL با روش POST بگذارید)<input id="setTadsHook" type="text" dir="ltr" readonly></label>
                     <button class="btn primary" type="submit">ذخیره تنظیمات</button>
                 </form>
                 <p class="muted" id="adsHint"></p>

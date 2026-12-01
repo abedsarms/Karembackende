@@ -127,7 +127,7 @@
   // ───────── state ─────────
   function applyState(s) {
     S = s; offset = s.now - Date.now();
-    syncCards();
+    syncCards(); setupTads();
     const wsig = JSON.stringify(s.config.wheel); if (wsig !== wheelSig) { wheelSig = wsig; drawWheel(); wheelDrawn = true; }
     renderAll();
   }
@@ -247,6 +247,27 @@
     }
     refreshCard(key);
   }
+  // sponsored TADS widget: shown only when a widget id is set in the admin panel. Clicks are rewarded by the server (TADS webhook), never by this page.
+  let tadsState = '';
+  function setupTads() {
+    const cfg = S && S.tads; const box = $('tadsBox'); if (!box) return;
+    if (!cfg) { box.classList.add('hidden'); return; }
+    $('tadsNote').textContent = cfg.coins > 0 ? tr('tadsNote', { n: cfg.coins }) : '';
+    if (tadsState === cfg.id) return; tadsState = cfg.id;
+    const host = $('tadsHost'); host.replaceChildren(); const c = el('div'); c.id = 'tads-container-' + cfg.id; host.append(c);
+    const run = () => {
+      try {
+        window.tads.init({ id: String(cfg.id), type: 'static', debug: false,
+          onClickReward: () => setTimeout(refreshState, 3500),
+          onAdsNotFound: () => box.classList.add('hidden') });
+        window.tads.loadAd().then(() => { box.classList.remove('hidden'); return window.tads.showAd(); }).catch(() => box.classList.add('hidden'));
+      } catch { box.classList.add('hidden'); }
+    };
+    if (window.tads) return run();
+    const sc = document.createElement('script'); sc.src = 'https://w.tads.me/widget.js'; sc.async = true; sc.onload = run; sc.onerror = () => box.classList.add('hidden'); document.head.append(sc);
+  }
+  const termsLink = $('termsLink');
+  if (termsLink) termsLink.addEventListener('click', (e) => { if (tg && tg.openLink) { e.preventDefault(); tg.openLink(location.origin + '/terms.html'); } });
   async function refreshState() { try { applyState((await api('/api/state')).state); } catch { /* ignore */ } }
 
   // ───────── captcha ─────────
@@ -411,15 +432,11 @@
     $('lotCoins').textContent = String(S.coins || 0);
     $('lotPrizes').innerHTML = rich(tr('lotPrizes', { g: fmt(L.prizeCaps.gold), s: fmt(L.prizeCaps.silver), b: fmt(L.prizeCaps.bronze) }));
     const rare = $('lotRare'); const rsig = lang + '|' + TIERS.map((t) => L.chances[t]).join(',');
-    if (rare.dataset.sig !== rsig) {
-      rare.dataset.sig = rsig; rare.replaceChildren(el('div', 'rare-t', tr('lotRare')));
-      const sum = TIERS.reduce((a, t) => a + (L.chances[t] || 0), 0) || 1;
-      [...TIERS].sort((a, b) => (L.chances[a] || 0) - (L.chances[b] || 0)).forEach((t) => {
-        const pct = (L.chances[t] || 0) / sum * 100; const row = el('div', 'rare-r ' + t);
-        const bar = el('span', 'rare-bar'); const fill = el('i'); fill.style.width = Math.max(3, pct) + '%'; bar.append(fill);
-        row.append(LotteryArt.gem(t, 22), el('b', '', tr('tier_' + t)), bar, el('span', 'rare-v', (pct % 1 ? pct.toFixed(1) : String(pct)) + '% · ' + tr('lotOneIn', { n: pct > 0 ? Math.round(100 / pct) : '∞' })));
-        rare.append(row);
-      });
+    if (rare.dataset.sig !== rsig) { // small legend under the boxes: how rare each piece is (from the admin-configured chances)
+      rare.dataset.sig = rsig; rare.replaceChildren();
+      const sum = TIERS.reduce((a, t) => a + (L.chances[t] || 0), 0) || 1; const row = el('div', 'rare-row');
+      TIERS.forEach((t) => { const pct = (L.chances[t] || 0) / sum * 100; const s = el('span', 'rare-i'); s.append(LotteryArt.gem(t, 16), document.createTextNode(tr('tier_' + t) + ' ' + (+pct.toFixed(1)).toLocaleString(lang) + (lang === 'fa' ? '٪' : '%'))); row.append(s); });
+      rare.append(row, el('div', 'rare-note', tr('lotRare')));
     }
     // tickets: rebuilt only when the pieces (or the language) change
     const per = L.perTicket; const sig = lang + '|' + TIERS.map((t) => L.pieces[t]).join(',') + '|' + per + '|' + L.maxTickets;

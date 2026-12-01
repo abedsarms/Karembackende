@@ -68,6 +68,11 @@
             <div id="home-sec-ads" class="home-sub-section active"></div>
             <div id="home-sec-sub" class="home-sub-section"></div>
 
+            <div id="tadsBox" class="card tads-box hidden">
+                <div class="tads-head"><b data-i18n="tadsTitle">Sponsored</b><span class="hint small" id="tadsNote"></span></div>
+                <div id="tadsHost"></div>
+            </div>
+
             <div id="authSection">
                 <h3 class="err mt0" data-i18n="capTitle">🔐 Security Verification</h3>
                 <p class="hint" data-i18n="capDesc">Enter the code from the image to continue:</p>
@@ -119,7 +124,6 @@
                 </div>
                 <div class="lot-timer"><span data-i18n="lotEnds">⏳ Event ends in</span><b id="lotTimer" dir="ltr">—</b></div>
                 <p class="hint rich lot-prizes" id="lotPrizes"></p>
-                <div class="lot-rare" id="lotRare"></div>
             </div>
 
             <div class="vault locked" id="vault">
@@ -130,6 +134,7 @@
                     <button type="button" id="unlockBtn" class="pay"></button>
                 </div>
             </div>
+            <div class="lot-rare" id="lotRare"></div>
             <p id="lotMsg" class="lot-msg" role="status" aria-live="polite"></p>
 
             <div class="lot-tix" id="lotTix"></div>
@@ -209,6 +214,7 @@
                     <option value="ru">Русский</option>
                 </select>
             </div>
+            <div class="setting-item"><a id="termsLink" class="terms-link" href="/terms.html" target="_blank" rel="noopener" data-i18n="terms">Terms &amp; Privacy</a></div>
         </div>
     </div>
 
