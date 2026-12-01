@@ -111,6 +111,8 @@ const TASK_DEFAULTS = {
 };
 const TASKS = {}; // key -> { type, reward, url, channel, click, postback, enabled }  (mutable, loaded from DB)
 // the wheel has exactly ONE ad: shown after the spin, before the prize is paid
+// TADS sponsored widget (managed from the admin panel): id = widget id, coins = 🪙 per verified click, secret = random part of the webhook URL
+const TADS = { id: '', coins: 1, cooldownSec: 300, daily: 5, secret: '' };
 const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}' }; // overridden by DB
 const EARN_KINDS = ['ad', 'sub', 'daily', 'ref_bonus', 'ref_commission', 'captcha'];
 const COMMISSION_KINDS = ['ad', 'sub', 'daily'];
@@ -165,6 +167,8 @@ CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at IN
 CREATE TABLE IF NOT EXISTS league_awards(week TEXT NOT NULL, rank INTEGER NOT NULL, user_id INTEGER NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY(week, rank));
 CREATE TABLE IF NOT EXISTS devices(device_hash TEXT NOT NULL, user_id INTEGER NOT NULL, first_seen INTEGER NOT NULL, PRIMARY KEY(device_hash, user_id));
 CREATE TABLE IF NOT EXISTS spin_log(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, idx INTEGER NOT NULL, t TEXT NOT NULL, a INTEGER NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS tads_log(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS tads_log_user ON tads_log(user_id, at);
 CREATE TABLE IF NOT EXISTS coin_ledger(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, amount INTEGER NOT NULL, ref TEXT, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS coin_ledger_user ON coin_ledger(user_id);
 CREATE TABLE IF NOT EXISTS lottery_events(id INTEGER PRIMARY KEY AUTOINCREMENT, start_at INTEGER NOT NULL, end_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active',
@@ -283,6 +287,11 @@ function loadTasks() {
   if (st.perTaskLimit !== undefined && Number.isSafeInteger(+st.perTaskLimit) && +st.perTaskLimit > 0) RULES.perTaskLimit = +st.perTaskLimit;
   if (st.windowH !== undefined && Number.isSafeInteger(+st.windowH) && +st.windowH > 0) RULES.windowMs = +st.windowH * H;
   if (st.spinEarn !== undefined && Number.isSafeInteger(+st.spinEarn) && +st.spinEarn >= 1) RULES.spinEarn = +st.spinEarn;
+  if (/^\d{1,12}$/.test(st.tadsId || '')) TADS.id = st.tadsId;
+  if (st.tadsCoins !== undefined && Number.isSafeInteger(+st.tadsCoins) && +st.tadsCoins >= 0) TADS.coins = +st.tadsCoins;
+  if (st.tadsCooldown !== undefined && Number.isSafeInteger(+st.tadsCooldown) && +st.tadsCooldown >= 0) TADS.cooldownSec = +st.tadsCooldown;
+  if (st.tadsDaily !== undefined && Number.isSafeInteger(+st.tadsDaily) && +st.tadsDaily >= 0) TADS.daily = +st.tadsDaily;
+  if (/^[a-f0-9]{32}$/.test(st.tadsSecret || '')) TADS.secret = st.tadsSecret;
   if (st.wheel) { try { const w = sanitizeWheel(JSON.parse(st.wheel)); WHEEL.length = 0; WHEEL.push(...w); } catch { /* keep defaults */ } }
 }
 const saveSetting = (k, v) => q('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
@@ -463,6 +472,7 @@ function buildState(uid) {
     balance: u.balance,
     coins: u.coins,
     lottery: lotteryState(uid),
+    tads: TADS.id ? { id: TADS.id, coins: TADS.coins, daily: TADS.daily } : null,
     spin: { progress: Math.min(u.earned_total - u.spin_mark, RULES.spinEarn), need: RULES.spinEarn, ready: u.earned_total - u.spin_mark >= RULES.spinEarn,
       pending: (() => { const p = pendingPrize(uid); return p ? { prize: p.prize, coins: p.ptype === 'coins' } : null; })() },
     daily: { nextAt: u.daily_next_at, reward: RULES.dailyReward },
@@ -760,6 +770,24 @@ H_.postback = (c) => {
   return { ok: true, updated: r.changes };
 };
 
+// TADS calls this (POST JSON {telegram_id, widget_id}) when a user clicks a sponsored ad. TADS sends no signature, so the URL itself is the secret.
+H_.tadsHook = (c) => {
+  if (!TADS.secret || !safeEq(String(c.params.secret || ''), TADS.secret)) fail(403, 'FORBIDDEN');
+  const b = c.body || {}; const uid = Number(b.telegram_id);
+  if (!TADS.id || String(b.widget_id) !== TADS.id || !Number.isSafeInteger(uid) || uid <= 0) return { ok: true, ignored: 'bad_request' };
+  return tx(() => {
+    const u = getUser(uid); if (!u || u.banned) return { ok: true, ignored: 'no_user' };
+    if (TADS.coins <= 0) return { ok: true, ignored: 'rewards_off' };
+    const t = now(); const last = q('SELECT MAX(at) m, COUNT(*) n FROM tads_log WHERE user_id=? AND at>?').get(uid, t - 24 * H);
+    if (last.n >= TADS.daily) return { ok: true, ignored: 'daily_cap' };
+    if (last.m && t - last.m < TADS.cooldownSec * 1000) return { ok: true, ignored: 'cooldown' };
+    q('INSERT INTO tads_log(user_id,at) VALUES(?,?)').run(uid, t);
+    q('UPDATE users SET coins=coins+? WHERE id=?').run(TADS.coins, uid);
+    q('INSERT INTO coin_ledger(user_id,kind,amount,ref,created_at) VALUES(?,?,?,?,?)').run(uid, 'tads', TADS.coins, TADS.id, t);
+    return { ok: true, credited: TADS.coins };
+  });
+};
+
 H_.daily = (c) => tx(() => {
   const t = now(); const u = getUser(c.user.id);
   if (t < u.daily_next_at) fail(429, 'TOO_EARLY', { retryMs: u.daily_next_at - t });
@@ -1009,6 +1037,10 @@ const persistTask = (key) => {
      ON CONFLICT(key) DO UPDATE SET max_count=excluded.max_count,window_h=excluded.window_h,reward=excluded.reward,reward_type=excluded.reward_type,url=excluded.url,channel=excluded.channel,click=excluded.click,postback=excluded.postback,enabled=excluded.enabled,updated_at=excluded.updated_at`)
     .run(key, d.type, d.reward, d.url, d.channel, d.click ? 1 : 0, d.postback ? 1 : 0, d.enabled ? 1 : 0, Number(key.replace(/\D/g, '')) || 0, now(), d.rewardType === 'coins' ? 'coins' : 'stars', d.maxCount || 0, d.windowH || 0);
 };
+function tadsHookUrl(req) {
+  if (!TADS.secret) { TADS.secret = crypto.randomBytes(16).toString('hex'); saveSetting('tadsSecret', TADS.secret); }
+  return `${baseUrl(req)}/api/tads/${TADS.secret}`;
+}
 H_.adminTasks = (c) => {
   const t = now();
   const claims = Object.fromEntries(q("SELECT ref, COUNT(*) n, COALESCE(SUM(amount),0) paid, COALESCE(SUM(CASE WHEN created_at>? THEN 1 ELSE 0 END),0) n24 FROM ledger WHERE kind IN ('ad','sub') GROUP BY ref").all(t - 24 * H).map((r) => [r.ref, r]));
@@ -1021,7 +1053,8 @@ H_.adminTasks = (c) => {
     sessions24: (sess[key] || {}).n || 0, clicks24: (sess[key] || {}).c || 0, subscribed: subs[key] || 0,
   }));
   return {
-    items, settings: { spinAdUrl: SETTINGS.spinAdUrl, perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift }, botConfigured: !!cfg.botToken,
+    items, settings: { spinAdUrl: SETTINGS.spinAdUrl, perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
+      tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
     postbackTemplate: cfg.postbackSecret ? `${baseUrl(c.req)}/api/postback?secret=${cfg.postbackSecret}&sid={sid}` : '',
   };
 };
@@ -1085,6 +1118,10 @@ H_.adminSettings = (c) => {
   }
   if (c.body.perTaskLimit !== undefined) { const n = c.body.perTaskLimit; if (!Number.isSafeInteger(n) || n < 1 || n > 1000) fail(400, 'BAD_AMOUNT'); RULES.perTaskLimit = n; saveSetting('perTaskLimit', n); }
   if (c.body.windowH !== undefined) { const n = c.body.windowH; if (!Number.isSafeInteger(n) || n < 1 || n > 720) fail(400, 'BAD_AMOUNT'); RULES.windowMs = n * H; saveSetting('windowH', n); }
+  if (c.body.tadsId !== undefined) { const v = String(c.body.tadsId).trim(); if (v && !/^\d{1,12}$/.test(v)) fail(400, 'BAD_AMOUNT'); TADS.id = v; saveSetting('tadsId', v); }
+  for (const [k, f, max] of [['tadsCoins', 'coins', 1000], ['tadsCooldown', 'cooldownSec', 86400], ['tadsDaily', 'daily', 1000]]) {
+    if (c.body[k] === undefined) continue; const n = c.body[k]; if (!Number.isSafeInteger(n) || n < 0 || n > max) fail(400, 'BAD_AMOUNT'); TADS[f] = n; saveSetting(k, n);
+  }
   logAdmin('settings', null, JSON.stringify({ spinAdUrl: SETTINGS.spinAdUrl, perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H) }).slice(0, 200));
   return { ok: true };
 };
@@ -1234,7 +1271,7 @@ const SEC_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Robots-Tag': 'noindex',
   'Referrer-Policy': 'no-referrer',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org https://*.telegram.org; base-uri 'none'; form-action 'none'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' https://telegram.org https://w.tads.me; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.tads.me; frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org https://*.telegram.org; base-uri 'none'; form-action 'none'",
 };
 
 const RAW = Symbol('raw'); // handler already wrote the response itself
@@ -1279,6 +1316,7 @@ const ROUTES = [
   ['POST', /^\/api\/withdraw$/, H_.withdraw, 'user'],
   ['GET', /^\/api\/league$/, H_.league, 'user'],
   ['GET', /^\/api\/postback$/, H_.postback, 'none'],
+  ['POST', /^\/api\/tads\/(?<secret>[a-f0-9]+)$/, H_.tadsHook, 'none'],
   ['GET', /^\/api\/admin\/stats$/, H_.adminStats, 'admin'],
   ['GET', /^\/api\/admin\/users$/, H_.adminUsers, 'admin'],
   ['GET', /^\/api\/admin\/users\/(?<id>\d+)$/, H_.adminUser, 'admin'],
