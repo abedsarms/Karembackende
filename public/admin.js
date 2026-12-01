@@ -387,6 +387,11 @@
     const r = await guard(() => api('/api/admin/activity?kind=' + encodeURIComponent($('actKind').value))); if (!r) return;
     $('actTable').replaceChildren(table(['زمان', 'کاربر', 'نوع', 'مقدار ⭐', 'توضیح', ''], r.items.map((a) => [when(a.created_at), btn(userLabel({ id: a.user_id, first_name: a.first_name, username: a.username }), '', async () => openUser(a.user_id)), KIND[a.kind] || a.kind, signed(a.amount), a.ref || '—', btn('🗑', 'bad', async () => { if (await guard(() => api(`/api/admin/activity/${a.id}/hide`, {}))) loadAct(); })])));
   }
+  $('copyTadsHook').addEventListener('click', async () => {
+    const inp = $('setTadsHook'); if (!inp.value) return;
+    try { await navigator.clipboard.writeText(inp.value); toast('کپی شد', 'good'); return; } catch { /* fall back below */ }
+    try { inp.readOnly = false; inp.focus(); inp.select(); inp.setSelectionRange(0, inp.value.length); const ok = document.execCommand('copy'); inp.readOnly = true; toast(ok ? 'کپی شد' : 'کپی نشد؛ متن را دستی انتخاب کنید', ok ? 'good' : 'bad'); } catch { inp.readOnly = true; toast('کپی نشد', 'bad'); }
+  });
   $('actKind').addEventListener('change', loadAct);
   $('actClear').addEventListener('click', async () => {
     const k = $('actKind').value;
