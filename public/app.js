@@ -261,10 +261,14 @@
     document.addEventListener('securitypolicyviolation', (e) => { if (dbg) { box.classList.remove('hidden'); say('TADS blocked by security policy: ' + e.blockedURI + ' (' + e.violatedDirective + ')'); } });
     const host = $('tadsHost'); host.replaceChildren(); const c = el('div'); c.id = 'tads-container-' + cfg.id; host.append(c);
     const keys = (o) => { try { return Object.keys(o || {}).concat(Object.getOwnPropertyNames(Object.getPrototypeOf(o) || {})).filter((k) => k !== 'constructor').slice(0, 14).join(',') || '-'; } catch { return '?'; } };
+    if (dbg && !window.__tadsFetchSpy) { // show what TADS' server answers when it refuses a request (status + body), to find out why
+      window.__tadsFetchSpy = true; const of = window.fetch.bind(window);
+      window.fetch = (...a) => of(...a).then((r) => { try { const u = String((a[0] && a[0].url) || a[0]); if (!r.ok && /tads/i.test(u)) r.clone().text().then((t) => say('TADS ' + r.status + ' from ' + u.replace(/^https?:\/\//, '').slice(0, 60) + ' → ' + t.slice(0, 200))).catch(() => {}); } catch { /* ignore */ } return r; });
+    }
     const run = () => {
       try {
         say('TADS: script loaded, requesting ad…');
-        const inst = window.tads.init({ widgetId: String(cfg.id), id: String(cfg.id), type: 'static', debug: false,
+        const inst = window.tads.init({ widgetId: String(cfg.id), type: 'static', debug: dbg, // while the admin 'show TADS errors' switch is on, TADS runs in its test mode (no real stats)
           onClickReward: () => setTimeout(refreshState, 3500),
           onAdsNotFound: () => fail('no ad available for this user right now') });
         // the SDK may return a controller (adsgram-style) or expose the methods on window.tads itself
