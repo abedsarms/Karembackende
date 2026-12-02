@@ -112,6 +112,10 @@ const TASK_DEFAULTS = {
 const TASKS = {}; // key -> { type, reward, url, channel, click, postback, enabled }  (mutable, loaded from DB)
 // the wheel has exactly ONE ad: shown after the spin, before the prize is paid
 // TADS sponsored widget (managed from the admin panel): id = widget id, coins = 🪙 per verified click, secret = random part of the webhook URL
+/** withdrawal methods: each can be switched on/off by the admin; crypto is paid manually (USDT) at a fixed ⭐→USD rate */
+const PAYOUT = { on: { gift: true, balance: true, crypto: false }, rate: 0.01, minUsd: 3 };
+const CRYPTO_NETS = { TRC20: /^T[1-9A-HJ-NP-Za-km-z]{33}$/, TON: /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$/ };
+const cryptoUsd = (amountM) => Math.floor((amountM / 1000) * PAYOUT.rate * 100) / 100;
 const TADS = { id: '', coins: 1, cooldownSec: 300, daily: 5, secret: '', debug: true, test: false };
 const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}' }; // overridden by DB
 const EARN_KINDS = ['ad', 'sub', 'daily', 'ref_bonus', 'ref_commission', 'captcha'];
@@ -193,6 +197,9 @@ addColumn('task_limits', 'paid_coins', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('sessions', 'ptype', "TEXT NOT NULL DEFAULT 'stars'");
 addColumn('withdrawals', 'gift_id', "TEXT NOT NULL DEFAULT ''");
 addColumn('withdrawals', 'gift_name', "TEXT NOT NULL DEFAULT ''");
+addColumn('withdrawals', 'crypto_net', "TEXT NOT NULL DEFAULT ''");
+addColumn('withdrawals', 'crypto_addr', "TEXT NOT NULL DEFAULT ''");
+addColumn('withdrawals', 'crypto_usd', "TEXT NOT NULL DEFAULT ''");
 addColumn('lottery_boxes', 'opened', 'INTEGER NOT NULL DEFAULT 1');
 addColumn('task_limits', 'last_check', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('sessions', 'clicked', 'INTEGER NOT NULL DEFAULT 0');
@@ -294,6 +301,9 @@ function loadTasks() {
   if (/^[a-f0-9]{32}$/.test(st.tadsSecret || '')) TADS.secret = st.tadsSecret;
   if (st.tadsDebug !== undefined) TADS.debug = st.tadsDebug === '1';
   if (st.tadsTest !== undefined) TADS.test = st.tadsTest === '1';
+  for (const m of ['gift', 'balance', 'crypto']) if (st['pay_' + m] !== undefined) PAYOUT.on[m] = st['pay_' + m] === '1';
+  if (st.cryptoRate !== undefined && +st.cryptoRate > 0 && +st.cryptoRate <= 1) PAYOUT.rate = +st.cryptoRate;
+  if (st.cryptoMinUsd !== undefined && +st.cryptoMinUsd >= 0 && +st.cryptoMinUsd <= 10000) PAYOUT.minUsd = +st.cryptoMinUsd;
   if (st.wheel) { try { const w = sanitizeWheel(JSON.parse(st.wheel)); WHEEL.length = 0; WHEEL.push(...w); } catch { /* keep defaults */ } }
 }
 const saveSetting = (k, v) => q('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
@@ -467,7 +477,7 @@ function buildState(uid) {
   }
   const refs = q('SELECT COUNT(*) c, COALESCE(SUM(ref_rewarded),0) a FROM users WHERE referrer_id=?').get(uid);
   const { rank, score } = weeklyRank(uid, t);
-  const wd = q("SELECT id,amount,type,status,created_at,gift_name FROM withdrawals WHERE user_id=? ORDER BY (status='pending') DESC, id DESC LIMIT 50").all(uid);
+  const wd = q("SELECT id,amount,type,status,created_at,gift_name,crypto_net,crypto_usd FROM withdrawals WHERE user_id=? ORDER BY (status='pending') DESC, id DESC LIMIT 50").all(uid);
   return {
     now: t,
     user: { id: u.id, name: u.first_name || u.username || String(u.id) },
@@ -487,7 +497,7 @@ function buildState(uid) {
     withdrawals: wd,
     captchaRequired: u.claims_since_captcha >= RULES.captchaEvery,
     config: {
-      waitSec: RULES.waitSec, minWithdraw: RULES.minWithdraw, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
+      waitSec: RULES.waitSec, minWithdraw: RULES.minWithdraw, payout: { gift: PAYOUT.on.gift, balance: PAYOUT.on.balance, crypto: PAYOUT.on.crypto, rate: PAYOUT.rate, minUsd: PAYOUT.minUsd, nets: Object.keys(CRYPTO_NETS) }, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
       captchaReward: RULES.captchaReward, spinWaitSec: RULES.spinWaitSec, refAdsNeeded: RULES.refAdsNeeded, refBonus: RULES.refBonus, refPct: RULES.refPct,
       prizes: RULES.leaguePrizes, dev: cfg.devMode,
     },
@@ -877,16 +887,27 @@ async function giftCatalog() {
   }
   giftCache = { at: now(), list }; return list;
 }
-H_.gifts = async () => ({ gifts: await giftCatalog(), minWithdraw: RULES.minWithdraw });
+H_.gifts = async () => { if (!PAYOUT.on.gift) fail(403, 'METHOD_OFF'); return { gifts: await giftCatalog(), minWithdraw: RULES.minWithdraw }; };
 H_.withdraw = async (c) => {
   const type = c.body.type; let amount = c.body.amount_m; let gift = null;
+  if (PAYOUT.on[type] === false || (type === 'crypto' && !PAYOUT.on.crypto)) fail(403, 'METHOD_OFF');
+  let cnet = '', caddr = '', cusd = '';
+  if (type === 'crypto') {
+    cnet = String(c.body.net || ''); caddr = String(c.body.address || '').trim();
+    if (!CRYPTO_NETS[cnet]) fail(400, 'BAD_NET');
+    if (!CRYPTO_NETS[cnet].test(caddr)) fail(400, 'BAD_ADDRESS');
+    if (Number.isSafeInteger(amount) && amount > 0) {
+      const usd = cryptoUsd(amount); if (usd < PAYOUT.minUsd) fail(400, 'MIN_CRYPTO');
+      cusd = usd.toFixed(2);
+    }
+  }
   if (type === 'gift') {
     gift = (await giftCatalog()).find((g) => g.id === String(c.body.gift_id || '')); if (!gift) fail(400, 'BAD_GIFT');
     amount = gift.stars * 1000; // a gift has a fixed price
   }
   return tx(() => {
     const u = getUser(c.user.id);
-    if (!Number.isSafeInteger(amount) || amount <= 0 || !['gift', 'balance'].includes(type)) fail(400, 'BAD_AMOUNT');
+    if (!Number.isSafeInteger(amount) || amount <= 0 || !['gift', 'balance', 'crypto'].includes(type)) fail(400, 'BAD_AMOUNT');
     if (amount < RULES.minWithdraw) fail(400, 'MIN_WITHDRAW');
     if (u.flagged) fail(403, 'BANNED');
     if (amount > u.balance) fail(400, 'INSUFFICIENT');
@@ -894,10 +915,10 @@ H_.withdraw = async (c) => {
     if (pend >= RULES.maxPendingWithdrawals) fail(429, 'TOO_MANY_PENDING');
     q('UPDATE users SET balance=balance-? WHERE id=?').run(amount, u.id); // CHECK(balance>=0) is the last line of defence
     const t = now(); const gname = gift ? `${gift.emoji} ${gift.stars}⭐` : '';
-    const r = q('INSERT INTO withdrawals(user_id,amount,type,created_at,updated_at,gift_id,gift_name) VALUES(?,?,?,?,?,?,?)').run(u.id, amount, type, t, t, gift ? gift.id : '', gname);
+    const r = q('INSERT INTO withdrawals(user_id,amount,type,created_at,updated_at,gift_id,gift_name,crypto_net,crypto_addr,crypto_usd) VALUES(?,?,?,?,?,?,?,?,?,?)').run(u.id, amount, type, t, t, gift ? gift.id : '', gname, cnet, caddr, cusd);
     q('INSERT INTO ledger(user_id,kind,amount,ref,created_at) VALUES(?,?,?,?,?)').run(u.id, 'withdraw', -amount, String(r.lastInsertRowid), t);
     const wid = Number(r.lastInsertRowid); const uname = u.username || '';
-    queueMicrotask(() => cfg.adminIds.forEach((a) => notifyAdminWithdrawal(a, { id: wid, user_id: u.id, username: uname, amount, type, gift_name: gname })));
+    queueMicrotask(() => cfg.adminIds.forEach((a) => notifyAdminWithdrawal(a, { id: wid, user_id: u.id, username: uname, amount, type, gift_name: gname, crypto_net: cnet, crypto_addr: caddr, crypto_usd: cusd })));
     return { id: wid, state: buildState(u.id) };
   });
 };
@@ -909,7 +930,7 @@ function payUrl(w) {
 }
 async function notifyAdminWithdrawal(adminId, w) {
   if (!cfg.botToken) return;
-  const what = w.type === 'gift' ? `🎁 gift ${w.gift_name}` : `⭐ Stars`;
+  const what = w.type === 'gift' ? `🎁 gift ${w.gift_name}` : w.type === 'crypto' ? `💎 USDT ${w.crypto_net} ≈ $${w.crypto_usd}\n${w.crypto_addr}` : `⭐ Stars`;
   const text = `💸 New withdrawal #${w.id}: ${w.amount / 1000} ⭐ — ${what} — user ${w.user_id}${w.username ? ' @' + w.username : ''}\nاز پنل مدیریت «ارسال پاداش» را بزنید، پاداش را بفرستید و سپس «تایید» کنید.`;
   try { await tg('sendMessage', { chat_id: adminId, text, reply_markup: { inline_keyboard: [[{ text: '💸 ارسال پاداش / Send reward', url: payUrl(w) }]] } }); }
   catch { notify(adminId, text); } // e.g. the link type is refused in a button → plain message
@@ -1057,7 +1078,7 @@ H_.adminTasks = (c) => {
   }));
   return {
     items, settings: { spinAdUrl: SETTINGS.spinAdUrl, perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
-      tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
+      tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
     postbackTemplate: cfg.postbackSecret ? `${baseUrl(c.req)}/api/postback?secret=${cfg.postbackSecret}&sid={sid}` : '',
   };
 };
@@ -1122,6 +1143,9 @@ H_.adminSettings = (c) => {
   if (c.body.perTaskLimit !== undefined) { const n = c.body.perTaskLimit; if (!Number.isSafeInteger(n) || n < 1 || n > 1000) fail(400, 'BAD_AMOUNT'); RULES.perTaskLimit = n; saveSetting('perTaskLimit', n); }
   if (c.body.windowH !== undefined) { const n = c.body.windowH; if (!Number.isSafeInteger(n) || n < 1 || n > 720) fail(400, 'BAD_AMOUNT'); RULES.windowMs = n * H; saveSetting('windowH', n); }
   if (c.body.tadsId !== undefined) { const v = String(c.body.tadsId).trim(); if (v && !/^\d{1,12}$/.test(v)) fail(400, 'BAD_AMOUNT'); TADS.id = v; saveSetting('tadsId', v); }
+  for (const [k, m] of [['payGift', 'gift'], ['payBalance', 'balance'], ['payCrypto', 'crypto']]) if (c.body[k] !== undefined) { PAYOUT.on[m] = !!c.body[k]; saveSetting('pay_' + m, PAYOUT.on[m] ? '1' : '0'); }
+  if (c.body.cryptoRate !== undefined) { const n = +c.body.cryptoRate; if (!(n > 0 && n <= 1)) fail(400, 'BAD_AMOUNT'); PAYOUT.rate = n; saveSetting('cryptoRate', String(n)); }
+  if (c.body.cryptoMinUsd !== undefined) { const n = +c.body.cryptoMinUsd; if (!(n >= 0 && n <= 10000)) fail(400, 'BAD_AMOUNT'); PAYOUT.minUsd = n; saveSetting('cryptoMinUsd', String(n)); }
   if (c.body.tadsTest !== undefined) { TADS.test = !!c.body.tadsTest; saveSetting('tadsTest', TADS.test ? '1' : '0'); }
   if (c.body.tadsDebug !== undefined) { TADS.debug = !!c.body.tadsDebug; saveSetting('tadsDebug', TADS.debug ? '1' : '0'); }
   for (const [k, f, max] of [['tadsCoins', 'coins', 1000], ['tadsCooldown', 'cooldownSec', 86400], ['tadsDaily', 'daily', 1000]]) {
