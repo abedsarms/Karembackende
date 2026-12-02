@@ -260,13 +260,19 @@
     if (dbg) { box.classList.remove('hidden'); say('TADS: loading…'); }
     document.addEventListener('securitypolicyviolation', (e) => { if (dbg) { box.classList.remove('hidden'); say('TADS blocked by security policy: ' + e.blockedURI + ' (' + e.violatedDirective + ')'); } });
     const host = $('tadsHost'); host.replaceChildren(); const c = el('div'); c.id = 'tads-container-' + cfg.id; host.append(c);
+    const keys = (o) => { try { return Object.keys(o || {}).concat(Object.getOwnPropertyNames(Object.getPrototypeOf(o) || {})).filter((k) => k !== 'constructor').slice(0, 14).join(',') || '-'; } catch { return '?'; } };
     const run = () => {
       try {
         say('TADS: script loaded, requesting ad…');
-        window.tads.init({ widgetId: String(cfg.id), id: String(cfg.id), type: 'static', debug: false,
+        const inst = window.tads.init({ widgetId: String(cfg.id), id: String(cfg.id), type: 'static', debug: false,
           onClickReward: () => setTimeout(refreshState, 3500),
           onAdsNotFound: () => fail('no ad available for this user right now') });
-        window.tads.loadAd().then(() => { box.classList.remove('hidden'); say(''); return window.tads.showAd(); }).catch((e) => fail('ad request failed: ' + String((e && (e.message || e.error)) || e).slice(0, 120)));
+        // the SDK may return a controller (adsgram-style) or expose the methods on window.tads itself
+        Promise.resolve(inst).then((ctrl) => {
+          const c2 = [ctrl, inst, window.tads].find((o) => o && typeof o.loadAd === 'function');
+          if (!c2) return fail('SDK has no loadAd. window.tads: [' + keys(window.tads) + '] init returned: [' + keys(ctrl) + ']');
+          return Promise.resolve(c2.loadAd()).then(() => { box.classList.remove('hidden'); say(''); return typeof c2.showAd === 'function' ? c2.showAd() : undefined; });
+        }).catch((e) => fail('ad request failed: ' + String((e && (e.message || e.error)) || e).slice(0, 120)));
       } catch (e) { fail('init error: ' + String((e && e.message) || e).slice(0, 120)); }
     };
     if (window.tads) return run();
