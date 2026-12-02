@@ -218,9 +218,15 @@
           btn('✅ تایید', 'good', async () => { if (!confirm(`برداشت #${w.id} (${stars(w.amount)} ⭐) تایید شود؟\nفقط بعد از ارسال واقعی پاداش (دکمه‌ی «ارسال پاداش») تایید کنید؛ به کاربر پیام داده می‌شود.`)) return; if (await guard(() => api('/api/admin/withdrawals/' + w.id, { action: 'approve' }))) { toast('تایید شد', 'good'); loadWd(); } }),
           btn('❌ رد', 'bad', async () => { const note = prompt('دلیل رد (اختیاری):', ''); if (note === null) return; if (await guard(() => api('/api/admin/withdrawals/' + w.id, { action: 'reject', note }))) { toast('رد شد و موجودی برگشت', 'good'); loadWd(); } }));
       } else acts.textContent = w.note || '—';
+      if (w.type === 'crypto') {
+        const cb = el('span'); cb.append(`USDT ${w.crypto_net} ≈ $${w.crypto_usd} `);
+        const code = el('code', '', w.crypto_addr); code.style.cssText = 'display:block;direction:ltr;word-break:break-all;font-size:11px';
+        cb.append(code, btn('📋 کپی آدرس', '', async () => { try { await navigator.clipboard.writeText(w.crypto_addr); toast('آدرس کپی شد', 'good'); } catch { prompt('آدرس:', w.crypto_addr); } }));
+        acts.prepend(cb);
+      }
       const flags = el('span'); if (w.flagged) flags.append(tag('مشکوک', 'gold')); if (w.banned) flags.append(tag('بن', 'red'));
       const who = btn(userLabel(w), '', async () => openUser(w.user_id));
-      return [num(String(w.id)), who, flags, num(stars(w.amount), 'gold'), w.type === 'gift' ? 'گیفت ' + (w.gift_name || '') : 'استارز', num(stars(w.balance)), { pending: 'در انتظار', approved: 'تایید شده', rejected: 'رد شده' }[w.status], when(w.created_at), acts];
+      return [num(String(w.id)), who, flags, num(stars(w.amount), 'gold'), w.type === 'gift' ? 'گیفت ' + (w.gift_name || '') : w.type === 'crypto' ? 'کریپتو' : 'استارز', num(stars(w.balance)), { pending: 'در انتظار', approved: 'تایید شده', rejected: 'رد شده' }[w.status], when(w.created_at), acts];
     });
     $('wdTable').replaceChildren(table(['#', 'کاربر', 'هشدار', 'مقدار ⭐', 'نوع', 'موجودی فعلی', 'وضعیت', 'تاریخ', 'اقدام'], rows));
     if (st === 'pending') { const b = $('wdBadge'); b.textContent = r.items.length; b.classList.toggle('hidden', !r.items.length); }
@@ -241,14 +247,14 @@
     $('subsTable').replaceChildren(table(['#', 'وضعیت', 'پاداش', 'کانال', 'لینک عضویت', 'عضو فعلی (از ثبت‌شده‌ها)', 'پرداختی'],
       subs.map((t) => [num(t.key), state(t), num(rewardTxt(t), 'gold'), num(t.channel), shortUrl(t.url), num(String(t.subscribed)), num(t.rewardType === 'coins' ? t.paid + ' 🪙' : stars(t.paid))]), (i) => openTask(subs[i])));
     $('setLimit').value = r.settings.perTaskLimit; $('setWindow').value = r.settings.windowH; $('setSpinAd').value = r.settings.spinAdUrl || ''; $('setPayStars').value = r.settings.payUrlStars || '{profile}'; $('setPayGift').value = r.settings.payUrlGift || '{profile}';
-    $('setTadsId').value = r.settings.tadsId || ''; $('setTadsCoins').value = r.settings.tadsCoins; $('setTadsCooldown').value = r.settings.tadsCooldown; $('setTadsDaily').value = r.settings.tadsDaily; $('setTadsHook').value = r.settings.tadsHookUrl || ''; $('setTadsDebug').checked = !!r.settings.tadsDebug; $('setTadsTest').checked = !!r.settings.tadsTest;
+    $('setTadsId').value = r.settings.tadsId || ''; $('setTadsCoins').value = r.settings.tadsCoins; $('setTadsCooldown').value = r.settings.tadsCooldown; $('setTadsDaily').value = r.settings.tadsDaily; $('setTadsHook').value = r.settings.tadsHookUrl || ''; $('setTadsDebug').checked = !!r.settings.tadsDebug; $('setTadsTest').checked = !!r.settings.tadsTest; $('setPayGift').checked = !!r.settings.payGift; $('setPayBalance').checked = !!r.settings.payBalance; $('setPayCrypto').checked = !!r.settings.payCrypto; $('setCryptoRate').value = r.settings.cryptoRate; $('setCryptoMin').value = r.settings.cryptoMinUsd;
     $('adsHint').textContent = 'برای ویرایش، روی هر ردیف کلیک کنید. تغییرات تا حدود یک دقیقه بعد در مینی‌اپ کاربران اعمال می‌شود. تسک غیرفعال برای کاربران مخفی می‌شود.';
   }
   $('addAd').addEventListener('click', () => openTask(null, 'ad'));
   $('addSub').addEventListener('click', () => openTask(null, 'sub'));
   $('settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (await guard(() => api('/api/admin/settings', { perTaskLimit: parseInt($('setLimit').value, 10), windowH: parseInt($('setWindow').value, 10), spinAdUrl: $('setSpinAd').value.trim(), payUrlStars: $('setPayStars').value.trim(), payUrlGift: $('setPayGift').value.trim(), tadsId: $('setTadsId').value.trim(), tadsDebug: $('setTadsDebug').checked, tadsTest: $('setTadsTest').checked, tadsCoins: parseInt($('setTadsCoins').value, 10) || 0, tadsCooldown: parseInt($('setTadsCooldown').value, 10) || 0, tadsDaily: parseInt($('setTadsDaily').value, 10) || 0 }))) { toast('ذخیره شد', 'good'); loadAds(); }
+    if (await guard(() => api('/api/admin/settings', { perTaskLimit: parseInt($('setLimit').value, 10), windowH: parseInt($('setWindow').value, 10), spinAdUrl: $('setSpinAd').value.trim(), payUrlStars: $('setPayStars').value.trim(), payUrlGift: $('setPayGift').value.trim(), payGift: $('setPayGift').checked, payBalance: $('setPayBalance').checked, payCrypto: $('setPayCrypto').checked, cryptoRate: parseFloat($('setCryptoRate').value) || 0.01, cryptoMinUsd: parseFloat($('setCryptoMin').value) || 0, tadsId: $('setTadsId').value.trim(), tadsDebug: $('setTadsDebug').checked, tadsTest: $('setTadsTest').checked, tadsCoins: parseInt($('setTadsCoins').value, 10) || 0, tadsCooldown: parseInt($('setTadsCooldown').value, 10) || 0, tadsDaily: parseInt($('setTadsDaily').value, 10) || 0 }))) { toast('ذخیره شد', 'good'); loadAds(); }
   });
 
   function openTask(t, type) {

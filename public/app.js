@@ -149,7 +149,7 @@
     renderLeagueTimer();
     renderWheelState();
     renderLottery();
-    renderWithdrawals();
+    renderWithdrawals(); syncPayoutOptions();
     tick();
     $('authSection').classList.toggle('show', !!S.captchaRequired && !!pendingClaim);
   }
@@ -263,7 +263,7 @@
     const keys = (o) => { try { return Object.keys(o || {}).concat(Object.getOwnPropertyNames(Object.getPrototypeOf(o) || {})).filter((k) => k !== 'constructor').slice(0, 14).join(',') || '-'; } catch { return '?'; } };
     if (dbg && !window.__tadsFetchSpy) { // show what TADS' server answers when it refuses a request (status + body), to find out why
       window.__tadsFetchSpy = true; const of = window.fetch.bind(window);
-      window.fetch = (...a) => of(...a).then((r) => { try { const u = String((a[0] && a[0].url) || a[0]); if (!r.ok && /tads/i.test(u)) r.clone().text().then((t) => say('TADS ' + r.status + ' from ' + u.replace(/^https?:\/\//, '').slice(0, 60) + ' → ' + t.slice(0, 200))).catch(() => {}); } catch { /* ignore */ } return r; });
+      window.fetch = (...a) => of(...a).then((r) => { try { const u = String((a[0] && a[0].url) || a[0]); if (!r.ok && /tads/i.test(u)) r.clone().text().then((t) => say('TADS ' + r.status + ' from ' + u.replace(/^https?:\/\//, '').slice(0, 220) + ' → ' + t.slice(0, 200))).catch(() => {}); } catch { /* ignore */ } return r; });
     }
     const run = () => {
       try {
@@ -590,7 +590,7 @@
     const box = $('wdList'); box.replaceChildren();
     const all = S.withdrawals; const shown = all.slice(0, 3);
     const line = (w) => {
-      const row = el('div', 'wd-row'); row.append(el('span', '', (w.gift_name ? w.gift_name + ' · ' : '') + fmt(w.amount) + ' ⭐ · ' + new Date(w.created_at).toLocaleDateString(lang)), el('span', 'st-' + w.status, tr('st_' + w.status)));
+      const row = el('div', 'wd-row'); row.append(el('span', '', (w.gift_name ? w.gift_name + ' · ' : w.type === 'crypto' ? '💎 ' + w.crypto_net + ' ≈ $' + w.crypto_usd + ' · ' : '') + fmt(w.amount) + ' ⭐ · ' + new Date(w.created_at).toLocaleDateString(lang)), el('span', 'st-' + w.status, tr('st_' + w.status)));
       return row;
     };
     shown.forEach((w) => box.append(line(w)));
@@ -608,17 +608,27 @@
     sel.replaceChildren(...giftList.map((g) => { const o = el('option', '', `${g.emoji}  ${g.stars} ⭐`); o.value = g.id; return o; }));
     syncPayout();
   }
+  function syncPayoutOptions() {
+    const p = (S.config && S.config.payout) || { gift: true, balance: true, crypto: false, nets: [] }; const sel = $('payoutType');
+    [...sel.options].forEach((o) => { o.hidden = o.disabled = !p[o.value]; });
+    if (!p[sel.value]) { const f = [...sel.options].find((o) => !o.disabled); if (f) sel.value = f.value; }
+    const none = ![...sel.options].some((o) => !o.disabled); $('withdrawBtn').disabled = none; sel.disabled = none;
+    const ns = $('cryptoNet'); if (ns.options.length !== (p.nets || []).length) ns.replaceChildren(...(p.nets || []).map((n) => { const o = el('option', '', 'USDT · ' + n); o.value = n; return o; }));
+    syncPayout();
+  }
   function syncPayout() {
+    const cr = $('payoutType').value === 'crypto'; $('cryptoField').classList.toggle('hidden', !cr);
+    if (cr) { const p = S.config.payout; const v = parseFloat($('withdrawAmount').value); const usd = Number.isFinite(v) ? Math.floor(v * p.rate * 100) / 100 : 0; $('cryptoUsd').textContent = tr('cryptoUsd', { usd: usd.toFixed(2), min: p.minUsd, rate: p.rate }); }
     const gift = $('payoutType').value === 'gift'; $('giftField').classList.toggle('hidden', !gift); const amt = $('withdrawAmount'); amt.readOnly = gift;
     if (gift) { const g = (giftList || []).find((x) => x.id === $('giftSelect').value); amt.value = g ? String(g.stars) : ''; if (!giftList) loadGifts(); }
   }
   async function requestWithdrawal() {
-    const sm = $('statusMsg'); const gift = $('payoutType').value === 'gift'; const v = parseFloat($('withdrawAmount').value);
+    const sm = $('statusMsg'); const gift = $('payoutType').value === 'gift'; const crypto = $('payoutType').value === 'crypto'; const v = parseFloat($('withdrawAmount').value);
     const amount_m = Math.round(v * 1000);
     if (!Number.isFinite(v) || amount_m < S.config.minWithdraw) { sm.className = 'err'; sm.textContent = tr('e_MIN_WITHDRAW'); return; }
     try {
-      const r = await api('/api/withdraw', gift ? { type: 'gift', gift_id: $('giftSelect').value } : { amount_m, type: 'balance' });
-      applyState(r.state); sm.className = 'ok'; sm.textContent = tr('wdOk', { n: fmt(amount_m) }); $('withdrawAmount').value = ''; syncPayout(); haptic('success');
+      const r = await api('/api/withdraw', gift ? { type: 'gift', gift_id: $('giftSelect').value } : crypto ? { amount_m, type: 'crypto', net: $('cryptoNet').value, address: $('cryptoAddr').value.trim() } : { amount_m, type: 'balance' });
+      applyState(r.state); sm.className = 'ok'; sm.textContent = tr('wdOk', { n: fmt(amount_m) }); $('withdrawAmount').value = ''; $('cryptoAddr').value = ''; syncPayout(); haptic('success');
     } catch (e) { sm.className = 'err'; sm.textContent = errText(e); }
   }
 
@@ -675,7 +685,7 @@
     $('spinBtn').addEventListener('click', spinWheel);
     $('spinClaimBtn').addEventListener('click', claimSpinPrize);
     $('withdrawBtn').addEventListener('click', requestWithdrawal);
-    $('payoutType').addEventListener('change', syncPayout);
+    $('payoutType').addEventListener('change', syncPayout); $('withdrawAmount').addEventListener('input', syncPayout);
     $('giftSelect').addEventListener('change', syncPayout);
     $('unlockBtn').addEventListener('click', unlockBoxes);
     $('convertBtn').addEventListener('click', showConvert);
