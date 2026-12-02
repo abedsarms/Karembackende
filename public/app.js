@@ -253,18 +253,24 @@
     const cfg = S && S.tads; const box = $('tadsBox'); if (!box) return;
     if (!cfg) { box.classList.add('hidden'); return; }
     $('tadsNote').textContent = cfg.coins > 0 ? tr('tadsNote', { n: cfg.coins }) : '';
-    if (tadsState === cfg.id) return; tadsState = cfg.id;
+    if (tadsState === cfg.id + '|' + cfg.debug) return; tadsState = cfg.id + '|' + cfg.debug;
+    const st = $('tadsStatus'); const dbg = !!cfg.debug; // debug mode (admin setting): keep the box visible and say why no ad is shown
+    const say = (m) => { st.textContent = dbg ? m : ''; };
+    const fail = (why) => { if (dbg) { box.classList.remove('hidden'); say('TADS: ' + why); } else box.classList.add('hidden'); };
+    if (dbg) { box.classList.remove('hidden'); say('TADS: loading…'); }
+    document.addEventListener('securitypolicyviolation', (e) => { if (dbg) { box.classList.remove('hidden'); say('TADS blocked by security policy: ' + e.blockedURI + ' (' + e.violatedDirective + ')'); } });
     const host = $('tadsHost'); host.replaceChildren(); const c = el('div'); c.id = 'tads-container-' + cfg.id; host.append(c);
     const run = () => {
       try {
+        say('TADS: script loaded, requesting ad…');
         window.tads.init({ id: String(cfg.id), type: 'static', debug: false,
           onClickReward: () => setTimeout(refreshState, 3500),
-          onAdsNotFound: () => box.classList.add('hidden') });
-        window.tads.loadAd().then(() => { box.classList.remove('hidden'); return window.tads.showAd(); }).catch(() => box.classList.add('hidden'));
-      } catch { box.classList.add('hidden'); }
+          onAdsNotFound: () => fail('no ad available for this user right now') });
+        window.tads.loadAd().then(() => { box.classList.remove('hidden'); say(''); return window.tads.showAd(); }).catch((e) => fail('ad request failed: ' + String((e && (e.message || e.error)) || e).slice(0, 120)));
+      } catch (e) { fail('init error: ' + String((e && e.message) || e).slice(0, 120)); }
     };
     if (window.tads) return run();
-    const sc = document.createElement('script'); sc.src = 'https://w.tads.me/widget.js'; sc.async = true; sc.onload = run; sc.onerror = () => box.classList.add('hidden'); document.head.append(sc);
+    const sc = document.createElement('script'); sc.src = 'https://w.tads.me/widget.js'; sc.async = true; sc.onload = run; sc.onerror = () => fail('could not load https://w.tads.me/widget.js (blocked or offline)'); document.head.append(sc);
   }
   const termsLink = $('termsLink');
   if (termsLink) termsLink.addEventListener('click', (e) => { if (tg && tg.openLink) { e.preventDefault(); tg.openLink(location.origin + '/terms.html'); } });
