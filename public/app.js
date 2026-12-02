@@ -253,7 +253,7 @@
     const cfg = S && S.tads; const box = $('tadsBox'); if (!box) return;
     if (!cfg) { box.classList.add('hidden'); return; }
     $('tadsNote').textContent = cfg.coins > 0 ? tr('tadsNote', { n: cfg.coins }) : '';
-    if (tadsState === cfg.id + '|' + cfg.debug) return; tadsState = cfg.id + '|' + cfg.debug;
+    if (tadsState === cfg.id + '|' + cfg.debug + '|' + cfg.test) return; tadsState = cfg.id + '|' + cfg.debug + '|' + cfg.test;
     const st = $('tadsStatus'); const dbg = !!cfg.debug; // debug mode (admin setting): keep the box visible and say why no ad is shown
     const say = (m) => { st.textContent = dbg ? m : ''; };
     const fail = (why) => { if (dbg) { box.classList.remove('hidden'); say('TADS: ' + why); } else box.classList.add('hidden'); };
@@ -268,7 +268,7 @@
     const run = () => {
       try {
         say('TADS: script loaded, requesting ad…');
-        const inst = window.tads.init({ widgetId: String(cfg.id), type: 'static', debug: dbg, // while the admin 'show TADS errors' switch is on, TADS runs in its test mode (no real stats)
+        const inst = window.tads.init({ widgetId: String(cfg.id), type: 'static', debug: !!cfg.test, // TADS test mode (sample ads, no real stats) is a separate admin switch
           onClickReward: () => setTimeout(refreshState, 3500),
           onAdsNotFound: () => fail('no ad available for this user right now') });
         // the SDK may return a controller (adsgram-style) or expose the methods on window.tads itself
