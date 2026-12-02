@@ -263,7 +263,7 @@
     const run = () => {
       try {
         say('TADS: script loaded, requesting ad…');
-        window.tads.init({ id: String(cfg.id), type: 'static', debug: false,
+        window.tads.init({ widgetId: String(cfg.id), id: String(cfg.id), type: 'static', debug: false,
           onClickReward: () => setTimeout(refreshState, 3500),
           onAdsNotFound: () => fail('no ad available for this user right now') });
         window.tads.loadAd().then(() => { box.classList.remove('hidden'); say(''); return window.tads.showAd(); }).catch((e) => fail('ad request failed: ' + String((e && (e.message || e.error)) || e).slice(0, 120)));
