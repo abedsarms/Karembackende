@@ -112,7 +112,7 @@ const TASK_DEFAULTS = {
 const TASKS = {}; // key -> { type, reward, url, channel, click, postback, enabled }  (mutable, loaded from DB)
 // the wheel has exactly ONE ad: shown after the spin, before the prize is paid
 // TADS sponsored widget (managed from the admin panel): id = widget id, coins = 🪙 per verified click, secret = random part of the webhook URL
-const TADS = { id: '', coins: 1, cooldownSec: 300, daily: 5, secret: '', debug: true };
+const TADS = { id: '', coins: 1, cooldownSec: 300, daily: 5, secret: '', debug: true, test: false };
 const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}' }; // overridden by DB
 const EARN_KINDS = ['ad', 'sub', 'daily', 'ref_bonus', 'ref_commission', 'captcha'];
 const COMMISSION_KINDS = ['ad', 'sub', 'daily'];
@@ -293,6 +293,7 @@ function loadTasks() {
   if (st.tadsDaily !== undefined && Number.isSafeInteger(+st.tadsDaily) && +st.tadsDaily >= 0) TADS.daily = +st.tadsDaily;
   if (/^[a-f0-9]{32}$/.test(st.tadsSecret || '')) TADS.secret = st.tadsSecret;
   if (st.tadsDebug !== undefined) TADS.debug = st.tadsDebug === '1';
+  if (st.tadsTest !== undefined) TADS.test = st.tadsTest === '1';
   if (st.wheel) { try { const w = sanitizeWheel(JSON.parse(st.wheel)); WHEEL.length = 0; WHEEL.push(...w); } catch { /* keep defaults */ } }
 }
 const saveSetting = (k, v) => q('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
@@ -473,7 +474,7 @@ function buildState(uid) {
     balance: u.balance,
     coins: u.coins,
     lottery: lotteryState(uid),
-    tads: TADS.id ? { id: TADS.id, coins: TADS.coins, daily: TADS.daily, debug: TADS.debug } : null,
+    tads: TADS.id ? { id: TADS.id, coins: TADS.coins, daily: TADS.daily, debug: TADS.debug, test: TADS.test } : null,
     spin: { progress: Math.min(u.earned_total - u.spin_mark, RULES.spinEarn), need: RULES.spinEarn, ready: u.earned_total - u.spin_mark >= RULES.spinEarn,
       pending: (() => { const p = pendingPrize(uid); return p ? { prize: p.prize, coins: p.ptype === 'coins' } : null; })() },
     daily: { nextAt: u.daily_next_at, reward: RULES.dailyReward },
@@ -1056,7 +1057,7 @@ H_.adminTasks = (c) => {
   }));
   return {
     items, settings: { spinAdUrl: SETTINGS.spinAdUrl, perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
-      tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
+      tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
     postbackTemplate: cfg.postbackSecret ? `${baseUrl(c.req)}/api/postback?secret=${cfg.postbackSecret}&sid={sid}` : '',
   };
 };
@@ -1121,6 +1122,7 @@ H_.adminSettings = (c) => {
   if (c.body.perTaskLimit !== undefined) { const n = c.body.perTaskLimit; if (!Number.isSafeInteger(n) || n < 1 || n > 1000) fail(400, 'BAD_AMOUNT'); RULES.perTaskLimit = n; saveSetting('perTaskLimit', n); }
   if (c.body.windowH !== undefined) { const n = c.body.windowH; if (!Number.isSafeInteger(n) || n < 1 || n > 720) fail(400, 'BAD_AMOUNT'); RULES.windowMs = n * H; saveSetting('windowH', n); }
   if (c.body.tadsId !== undefined) { const v = String(c.body.tadsId).trim(); if (v && !/^\d{1,12}$/.test(v)) fail(400, 'BAD_AMOUNT'); TADS.id = v; saveSetting('tadsId', v); }
+  if (c.body.tadsTest !== undefined) { TADS.test = !!c.body.tadsTest; saveSetting('tadsTest', TADS.test ? '1' : '0'); }
   if (c.body.tadsDebug !== undefined) { TADS.debug = !!c.body.tadsDebug; saveSetting('tadsDebug', TADS.debug ? '1' : '0'); }
   for (const [k, f, max] of [['tadsCoins', 'coins', 1000], ['tadsCooldown', 'cooldownSec', 86400], ['tadsDaily', 'daily', 1000]]) {
     if (c.body[k] === undefined) continue; const n = c.body[k]; if (!Number.isSafeInteger(n) || n < 0 || n > max) fail(400, 'BAD_AMOUNT'); TADS[f] = n; saveSetting(k, n);
