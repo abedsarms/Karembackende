@@ -120,7 +120,9 @@ const TADS = { id: '', coins: 1, cooldownSec: 300, daily: 5, secret: '', debug: 
 const sanitizeFaq = (a) => (Array.isArray(a) ? a : []).slice(0, 30).map((x) => ({ q: String((x && x.q) || '').trim().slice(0, 200), a: String((x && x.a) || '').trim().slice(0, 1200) })).filter((x) => x.q && x.a);
 /** bot reminders (each type switchable by the admin) and the daily-reward streak */
 const NOTIF = { on: true, daily: true, risk: true, adRest: true, newSub: true, maxPerDay: 3 };
-const STREAK = { on: true, step: 10, cap: 7 }; // +0.01 ⭐ per streak day (milli-stars), up to 7 days
+const STREAK = { on: true, bonuses: [0, 10, 20, 30, 40, 50, 70], marks: [1, 3, 5, 7] }; // bonus (milli-stars) for streak day 1..N (the last value repeats), and which days get a marker on the progress path
+const streakBonus = (day) => (STREAK.on && day >= 1 ? STREAK.bonuses[Math.min(day, STREAK.bonuses.length) - 1] || 0 : 0);
+const cleanMarks = (m, n) => [...new Set((Array.isArray(m) ? m : []).map(Number).filter((x) => Number.isSafeInteger(x) && x >= 1 && x <= n))].sort((a, b) => a - b).slice(0, 8);
 const NSTAT = { daily: 0, risk: 0, adRest: 0, newSub: 0, blocked: 0 };
 const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}', supportUrl: '', payEtaH: 48, faq: [] }; // overridden by DB
 const EARN_KINDS = ['ad', 'sub', 'daily', 'ref_bonus', 'ref_commission', 'captcha'];
@@ -304,8 +306,8 @@ function loadTasks() {
   for (const k of ['on', 'daily', 'risk', 'adRest', 'newSub']) if (st['notif_' + k] !== undefined) NOTIF[k] = st['notif_' + k] === '1';
   if (st.notif_max !== undefined && Number.isSafeInteger(+st.notif_max) && +st.notif_max >= 1) NOTIF.maxPerDay = +st.notif_max;
   if (st.streakOn !== undefined) STREAK.on = st.streakOn === '1';
-  if (st.streakStep !== undefined && Number.isSafeInteger(+st.streakStep) && +st.streakStep >= 0) STREAK.step = +st.streakStep;
-  if (st.streakCap !== undefined && Number.isSafeInteger(+st.streakCap) && +st.streakCap >= 0) STREAK.cap = +st.streakCap;
+  if (st.streakBonuses) { try { const b = JSON.parse(st.streakBonuses); if (Array.isArray(b) && b.length >= 2 && b.length <= 30 && b.every((x) => Number.isSafeInteger(x) && x >= 0 && x <= 1e5)) STREAK.bonuses = b; } catch { /* keep */ } }
+  if (st.streakMarks) { try { STREAK.marks = cleanMarks(JSON.parse(st.streakMarks), STREAK.bonuses.length); } catch { /* keep */ } }
   if (st.supportUrl !== undefined && /^https:\/\/t\.me\//i.test(st.supportUrl)) SETTINGS.supportUrl = st.supportUrl;
   if (st.payEtaH !== undefined && Number.isSafeInteger(+st.payEtaH) && +st.payEtaH >= 0) SETTINGS.payEtaH = +st.payEtaH;
   if (st.faq) { try { SETTINGS.faq = sanitizeFaq(JSON.parse(st.faq)); } catch { /* keep */ } }
@@ -509,7 +511,7 @@ function buildState(uid) {
       pending: (() => { const p = pendingPrize(uid); return p ? { prize: p.prize, coins: p.ptype === 'coins' } : null; })() },
     daily: (() => {
       const sn = u.daily_next_at > 0 && t <= u.daily_next_at + RULES.dailyMs ? u.streak : 0;
-      return { nextAt: u.daily_next_at, reward: RULES.dailyReward, streak: sn, bonus: STREAK.on ? STREAK.step * Math.min(sn, STREAK.cap) : 0, streakOn: STREAK.on };
+      return { nextAt: u.daily_next_at, reward: RULES.dailyReward, streak: sn, bonus: streakBonus(sn + 1), streakOn: STREAK.on, days: STREAK.bonuses, marks: cleanMarks(STREAK.marks, STREAK.bonuses.length) };
     })(),
     notifOff: !!u.notif_off,
     tasks,
@@ -830,7 +832,7 @@ H_.daily = (c) => tx(() => {
   if (t < u.daily_next_at) fail(429, 'TOO_EARLY', { retryMs: u.daily_next_at - t });
   const alive = u.daily_next_at > 0 && t <= u.daily_next_at + RULES.dailyMs; // claimed within one day of becoming ready → streak continues
   const streak = alive ? u.streak + 1 : 1;
-  const bonus = STREAK.on ? STREAK.step * Math.min(streak - 1, STREAK.cap) : 0;
+  const bonus = streakBonus(streak);
   q('UPDATE users SET daily_next_at=?, streak=? WHERE id=?').run(t + RULES.dailyMs, streak, u.id);
   earn(u, 'daily', RULES.dailyReward + bonus);
   return { reward: RULES.dailyReward + bonus, streak, bonus, state: buildState(u.id) };
@@ -1168,8 +1170,11 @@ H_.adminSettings = (c) => {
   for (const [k, f] of [['notifOn', 'on'], ['notifDaily', 'daily'], ['notifRisk', 'risk'], ['notifAdRest', 'adRest'], ['notifNewSub', 'newSub']]) if (c.body[k] !== undefined) { NOTIF[f] = !!c.body[k]; saveSetting('notif_' + f, NOTIF[f] ? '1' : '0'); }
   if (c.body.notifMax !== undefined) { const n = c.body.notifMax; if (!Number.isSafeInteger(n) || n < 1 || n > 20) fail(400, 'BAD_AMOUNT'); NOTIF.maxPerDay = n; saveSetting('notif_max', n); }
   if (c.body.streakOn !== undefined) { STREAK.on = !!c.body.streakOn; saveSetting('streakOn', STREAK.on ? '1' : '0'); }
-  if (c.body.streakStepM !== undefined) { const n = c.body.streakStepM; if (!Number.isSafeInteger(n) || n < 0 || n > 100000) fail(400, 'BAD_AMOUNT'); STREAK.step = n; saveSetting('streakStep', n); }
-  if (c.body.streakCap !== undefined) { const n = c.body.streakCap; if (!Number.isSafeInteger(n) || n < 0 || n > 365) fail(400, 'BAD_AMOUNT'); STREAK.cap = n; saveSetting('streakCap', n); }
+  if (c.body.streakBonuses !== undefined) {
+    const b = c.body.streakBonuses; if (!Array.isArray(b) || b.length < 2 || b.length > 30 || !b.every((x) => Number.isSafeInteger(x) && x >= 0 && x <= 1e5)) fail(400, 'BAD_AMOUNT');
+    STREAK.bonuses = b; saveSetting('streakBonuses', JSON.stringify(b)); STREAK.marks = cleanMarks(STREAK.marks, b.length); saveSetting('streakMarks', JSON.stringify(STREAK.marks));
+  }
+  if (c.body.streakMarks !== undefined) { STREAK.marks = cleanMarks(c.body.streakMarks, STREAK.bonuses.length); saveSetting('streakMarks', JSON.stringify(STREAK.marks)); }
   if (c.body.supportUrl !== undefined) { const u = String(c.body.supportUrl).trim(); if (u && !/^https:\/\/t\.me\/[A-Za-z0-9_+\/-]{2,}$/i.test(u)) fail(400, 'BAD_URL'); SETTINGS.supportUrl = u; saveSetting('supportUrl', u); }
   if (c.body.payEtaH !== undefined) { const n = c.body.payEtaH; if (!Number.isSafeInteger(n) || n < 0 || n > 720) fail(400, 'BAD_AMOUNT'); SETTINGS.payEtaH = n; saveSetting('payEtaH', n); }
   if (c.body.faq !== undefined) { if (!Array.isArray(c.body.faq) || c.body.faq.length > 30) fail(400, 'BAD_AMOUNT'); SETTINGS.faq = sanitizeFaq(c.body.faq); saveSetting('faq', JSON.stringify(SETTINGS.faq)); }
