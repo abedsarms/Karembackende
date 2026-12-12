@@ -138,6 +138,7 @@
     if (!$('coinBadgeIco').firstChild && window.LotteryArt) { $('coinBadgeIco').append(LotteryArt.coin(18)); $('lotCoinIco').append(LotteryArt.coin(20)); }
     $('walletBalance').textContent = fmt(S.balance) + ' ⭐';
     $('dailyRewardBadge').textContent = '⭐ ' + fmt(S.daily.reward + (S.daily.bonus || 0));
+    renderStreak();
     { const d = S.daily; $('streakLine').textContent = d.streakOn === false ? '' : d.streak ? tr('streakLine', { n: d.streak, b: fmt(d.bonus || 0) }) : tr('streakStart');
       $('notifRow').classList.toggle('hidden', !S.config.notifAvail); $('notifChk').checked = !S.notifOff; }
     $('refDesc').innerHTML = rich(tr('refDesc', { n: S.config.refAdsNeeded, b: fmt(S.config.refBonus), p: S.config.refPct }));
@@ -314,6 +315,23 @@
       const k = pendingClaim; pendingClaim = null;
       if (k) claimTask(k);
     } catch (e) { $('captchaMsg').textContent = errText(e); if (e.code === 'CAPTCHA_WRONG') showCaptcha().then(() => { $('captchaMsg').textContent = errText(e); }); }
+  }
+
+  // ───────── streak path (progress bar with reward markers) ─────────
+  function renderStreak() {
+    const d = S.daily; const box = $('streakPath'); box.replaceChildren();
+    if (d.streakOn === false || !d.days || d.days.length < 2) return;
+    const n = d.days.length; const claimable = d.nextAt <= srvNow();
+    const cur = Math.min(n, claimable ? d.streak + 1 : d.streak); // the day we are on
+    const done = claimable ? d.streak : cur; // days already collected
+    const pos = (day) => ((day - 1) / (n - 1)) * 100;
+    const bar = el('div', 'sp-bar'); const fill = el('div', 'sp-fill'); fill.style.width = Math.max(0, pos(Math.max(1, done))) + '%'; bar.append(fill); box.append(bar);
+    const days = new Set([...(d.marks || []), n, cur]);
+    [...days].sort((a, b) => a - b).forEach((day) => {
+      const m = el('div', 'sp-m' + (day <= done ? ' on' : '') + (day === cur ? ' now' : ''), day === n ? '🎁' : String(day)); m.style.left = pos(day) + '%';
+      m.append(el('b', '', '+' + fmt(d.days[day - 1]))); box.append(m);
+    });
+    const f = el('div', 'sp-fire', '🔥'); f.style.left = pos(Math.max(1, done)) + '%'; if (done >= 1) box.append(f);
   }
 
   // ───────── daily ─────────
