@@ -905,16 +905,17 @@ body.loading .container, body.loading .bottom-nav { visibility: hidden; }
 .tads-box { margin-top: 12px; padding: 12px; }
 .tads-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; font-size: 13px; }
 .tads-head .small { font-size: 11px; opacity: .75; }
-.streak-path { position: relative; margin: 30px 14px 38px; }
+.streak-path { position: relative; margin: 20px 12px 26px; }
 .streak-path:empty { display: none; }
-.sp-bar { height: 14px; background: #2a2560; border-radius: 10px; }
+.sp-bar { height: 8px; background: #2a2560; border-radius: 10px; }
 .sp-fill { height: 100%; border-radius: 10px; background: linear-gradient(90deg, #f97316, #fde047); box-shadow: 0 0 12px #f9731699; transition: width .5s; }
-.sp-m { position: absolute; top: -6px; transform: translateX(-50%); width: 26px; height: 26px; border-radius: 50%; background: #2a2560; border: 2px solid #4a43a0; font-size: 12px; display: flex; align-items: center; justify-content: center; }
+
+.sp-m { position: absolute; top: -7px; transform: translateX(-50%); width: 21px; height: 21px; border-radius: 50%; background: #2a2560; border: 2px solid #4a43a0; font-size: 10px; display: flex; align-items: center; justify-content: center; }
 .sp-m.on { background: #f97316; border-color: #fde047; }
 .sp-m.now { background: #f97316; border-color: #fff; box-shadow: 0 0 12px #fde047; transform: translateX(-50%) scale(1.15); }
-.sp-m b { position: absolute; top: 30px; font-size: 10px; color: #ffb347; white-space: nowrap; font-weight: 600; }
-.sp-fire { position: absolute; top: -34px; font-size: 24px; transform: translateX(-50%); transition: left .5s; pointer-events: none; }
-.streak-line { color: #ffb347; font-weight: 600; margin: 4px 0 8px; }
+.sp-m b { position: absolute; top: 23px; font-size: 9px; color: #ffb347; white-space: nowrap; font-weight: 600; }
+.sp-fire { position: absolute; top: -26px; font-size: 17px; transform: translateX(-50%); transition: left .5s; pointer-events: none; }
+.streak-line { color: #ffb347; font-weight: 600; font-size: 12px; margin: 2px 0 6px; }
 .streak-line:empty { display: none; }
 .chk-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .help-btn { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid rgba(167, 139, 250, .5); background: rgba(167, 139, 250, .12); color: #e9e3ff; font: inherit; cursor: pointer; }
