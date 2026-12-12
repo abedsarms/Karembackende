@@ -117,7 +117,12 @@ const PAYOUT = { on: { gift: true, balance: true, crypto: false }, rate: 0.01, m
 const CRYPTO_NETS = { TRC20: /^T[1-9A-HJ-NP-Za-km-z]{33}$/, TON: /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$/ };
 const cryptoUsd = (amountM) => Math.floor((amountM / 1000) * PAYOUT.rate * 100) / 100;
 const TADS = { id: '', coins: 1, cooldownSec: 300, daily: 5, secret: '', debug: true, test: false };
-const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}' }; // overridden by DB
+const sanitizeFaq = (a) => (Array.isArray(a) ? a : []).slice(0, 30).map((x) => ({ q: String((x && x.q) || '').trim().slice(0, 200), a: String((x && x.a) || '').trim().slice(0, 1200) })).filter((x) => x.q && x.a);
+/** bot reminders (each type switchable by the admin) and the daily-reward streak */
+const NOTIF = { on: true, daily: true, risk: true, adRest: true, newSub: true, maxPerDay: 3 };
+const STREAK = { on: true, step: 10, cap: 7 }; // +0.01 ⭐ per streak day (milli-stars), up to 7 days
+const NSTAT = { daily: 0, risk: 0, adRest: 0, newSub: 0, blocked: 0 };
+const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}', supportUrl: '', payEtaH: 48, faq: [] }; // overridden by DB
 const EARN_KINDS = ['ad', 'sub', 'daily', 'ref_bonus', 'ref_commission', 'captcha'];
 const COMMISSION_KINDS = ['ad', 'sub', 'daily'];
 
@@ -184,6 +189,13 @@ CREATE TABLE IF NOT EXISTS lottery_results(event_id INTEGER NOT NULL, user_id IN
 `);
 
 function addColumn(table, col, def) { try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); } catch { /* already exists */ } }
+addColumn('users', 'streak', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'notif_off', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'n_daily', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'n_risk', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'notif_day', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'notif_n', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('task_limits', 'n_reset', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('devices', 'fp_hash', "TEXT NOT NULL DEFAULT ''");
 addColumn('devices', 'ip', "TEXT NOT NULL DEFAULT ''");
 addColumn('users', 'debt', 'INTEGER NOT NULL DEFAULT 0');
@@ -289,6 +301,14 @@ function loadTasks() {
   }
   const st = Object.fromEntries(q('SELECT key, value FROM settings').all().map((r) => [r.key, r.value]));
   if (st.spinAdUrl !== undefined) SETTINGS.spinAdUrl = st.spinAdUrl;
+  for (const k of ['on', 'daily', 'risk', 'adRest', 'newSub']) if (st['notif_' + k] !== undefined) NOTIF[k] = st['notif_' + k] === '1';
+  if (st.notif_max !== undefined && Number.isSafeInteger(+st.notif_max) && +st.notif_max >= 1) NOTIF.maxPerDay = +st.notif_max;
+  if (st.streakOn !== undefined) STREAK.on = st.streakOn === '1';
+  if (st.streakStep !== undefined && Number.isSafeInteger(+st.streakStep) && +st.streakStep >= 0) STREAK.step = +st.streakStep;
+  if (st.streakCap !== undefined && Number.isSafeInteger(+st.streakCap) && +st.streakCap >= 0) STREAK.cap = +st.streakCap;
+  if (st.supportUrl !== undefined && /^https:\/\/t\.me\//i.test(st.supportUrl)) SETTINGS.supportUrl = st.supportUrl;
+  if (st.payEtaH !== undefined && Number.isSafeInteger(+st.payEtaH) && +st.payEtaH >= 0) SETTINGS.payEtaH = +st.payEtaH;
+  if (st.faq) { try { SETTINGS.faq = sanitizeFaq(JSON.parse(st.faq)); } catch { /* keep */ } }
   if (st.payUrlStars) SETTINGS.payUrlStars = st.payUrlStars;
   if (st.payUrlGift) SETTINGS.payUrlGift = st.payUrlGift;
   if (st.perTaskLimit !== undefined && Number.isSafeInteger(+st.perTaskLimit) && +st.perTaskLimit > 0) RULES.perTaskLimit = +st.perTaskLimit;
@@ -487,7 +507,11 @@ function buildState(uid) {
     tads: TADS.id ? { id: TADS.id, coins: TADS.coins, daily: TADS.daily, debug: TADS.debug, test: TADS.test } : null,
     spin: { progress: Math.min(u.earned_total - u.spin_mark, RULES.spinEarn), need: RULES.spinEarn, ready: u.earned_total - u.spin_mark >= RULES.spinEarn,
       pending: (() => { const p = pendingPrize(uid); return p ? { prize: p.prize, coins: p.ptype === 'coins' } : null; })() },
-    daily: { nextAt: u.daily_next_at, reward: RULES.dailyReward },
+    daily: (() => {
+      const sn = u.daily_next_at > 0 && t <= u.daily_next_at + RULES.dailyMs ? u.streak : 0;
+      return { nextAt: u.daily_next_at, reward: RULES.dailyReward, streak: sn, bonus: STREAK.on ? STREAK.step * Math.min(sn, STREAK.cap) : 0, streakOn: STREAK.on };
+    })(),
+    notifOff: !!u.notif_off,
     tasks,
     refs: {
       count: refs.c, active: refs.a,
@@ -497,7 +521,7 @@ function buildState(uid) {
     withdrawals: wd,
     captchaRequired: u.claims_since_captcha >= RULES.captchaEvery,
     config: {
-      waitSec: RULES.waitSec, minWithdraw: RULES.minWithdraw, payout: { gift: PAYOUT.on.gift, balance: PAYOUT.on.balance, crypto: PAYOUT.on.crypto, rate: PAYOUT.rate, minUsd: PAYOUT.minUsd, nets: Object.keys(CRYPTO_NETS) }, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
+      waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq }, notifAvail: NOTIF.on, minWithdraw: RULES.minWithdraw, payout: { gift: PAYOUT.on.gift, balance: PAYOUT.on.balance, crypto: PAYOUT.on.crypto, rate: PAYOUT.rate, minUsd: PAYOUT.minUsd, nets: Object.keys(CRYPTO_NETS) }, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
       captchaReward: RULES.captchaReward, spinWaitSec: RULES.spinWaitSec, refAdsNeeded: RULES.refAdsNeeded, refBonus: RULES.refBonus, refPct: RULES.refPct,
       prizes: RULES.leaguePrizes, dev: cfg.devMode,
     },
@@ -800,12 +824,16 @@ H_.tadsHook = (c) => {
   });
 };
 
+H_.notifSet = (c) => { q('UPDATE users SET notif_off=? WHERE id=?').run(c.body.off ? 1 : 0, c.user.id); return { state: buildState(c.user.id) }; };
 H_.daily = (c) => tx(() => {
   const t = now(); const u = getUser(c.user.id);
   if (t < u.daily_next_at) fail(429, 'TOO_EARLY', { retryMs: u.daily_next_at - t });
-  q('UPDATE users SET daily_next_at=? WHERE id=?').run(t + RULES.dailyMs, u.id);
-  earn(u, 'daily', RULES.dailyReward);
-  return { reward: RULES.dailyReward, state: buildState(u.id) };
+  const alive = u.daily_next_at > 0 && t <= u.daily_next_at + RULES.dailyMs; // claimed within one day of becoming ready → streak continues
+  const streak = alive ? u.streak + 1 : 1;
+  const bonus = STREAK.on ? STREAK.step * Math.min(streak - 1, STREAK.cap) : 0;
+  q('UPDATE users SET daily_next_at=?, streak=? WHERE id=?').run(t + RULES.dailyMs, streak, u.id);
+  earn(u, 'daily', RULES.dailyReward + bonus);
+  return { reward: RULES.dailyReward + bonus, streak, bonus, state: buildState(u.id) };
 });
 
 H_.captchaGet = (c) => {
@@ -1078,7 +1106,7 @@ H_.adminTasks = (c) => {
   }));
   return {
     items, settings: { spinAdUrl: SETTINGS.spinAdUrl, perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
-      tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
+      notif: { ...NOTIF, stat: NSTAT }, streak: { ...STREAK }, supportUrl: SETTINGS.supportUrl, payEtaH: SETTINGS.payEtaH, faq: SETTINGS.faq, tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
     postbackTemplate: cfg.postbackSecret ? `${baseUrl(c.req)}/api/postback?secret=${cfg.postbackSecret}&sid={sid}` : '',
   };
 };
@@ -1120,6 +1148,7 @@ H_.adminTaskCreate = (c) => tx(() => {
   const key = type + (Math.max(0, ...used.filter((k) => k.startsWith(type)).map((k) => +k.slice(type.length) || 0)) + 1); // never reuse an old key (its history stays separate)
   TASKS[key] = d; persistTask(key);
   logAdmin('task_create', key, `${type} ${d.rewardType === 'coins' ? d.reward + ' coins' : d.reward / 1000 + ' ⭐'} ${d.channel || d.url}`.slice(0, 200));
+  if (type === 'sub' && d.enabled) queueMicrotask(() => broadcastNewSub(key, d));
   return { ok: true, key };
 });
 H_.adminTaskUpdate = (c) => tx(() => {
@@ -1136,6 +1165,14 @@ H_.adminTaskDelete = (c) => tx(() => {
 });
 H_.adminSettings = (c) => {
   if (c.body.spinAdUrl !== undefined) { const u = String(c.body.spinAdUrl).trim(); if (u && !isHttps(u)) fail(400, 'BAD_URL'); SETTINGS.spinAdUrl = u; saveSetting('spinAdUrl', u); }
+  for (const [k, f] of [['notifOn', 'on'], ['notifDaily', 'daily'], ['notifRisk', 'risk'], ['notifAdRest', 'adRest'], ['notifNewSub', 'newSub']]) if (c.body[k] !== undefined) { NOTIF[f] = !!c.body[k]; saveSetting('notif_' + f, NOTIF[f] ? '1' : '0'); }
+  if (c.body.notifMax !== undefined) { const n = c.body.notifMax; if (!Number.isSafeInteger(n) || n < 1 || n > 20) fail(400, 'BAD_AMOUNT'); NOTIF.maxPerDay = n; saveSetting('notif_max', n); }
+  if (c.body.streakOn !== undefined) { STREAK.on = !!c.body.streakOn; saveSetting('streakOn', STREAK.on ? '1' : '0'); }
+  if (c.body.streakStepM !== undefined) { const n = c.body.streakStepM; if (!Number.isSafeInteger(n) || n < 0 || n > 100000) fail(400, 'BAD_AMOUNT'); STREAK.step = n; saveSetting('streakStep', n); }
+  if (c.body.streakCap !== undefined) { const n = c.body.streakCap; if (!Number.isSafeInteger(n) || n < 0 || n > 365) fail(400, 'BAD_AMOUNT'); STREAK.cap = n; saveSetting('streakCap', n); }
+  if (c.body.supportUrl !== undefined) { const u = String(c.body.supportUrl).trim(); if (u && !/^https:\/\/t\.me\/[A-Za-z0-9_+\/-]{2,}$/i.test(u)) fail(400, 'BAD_URL'); SETTINGS.supportUrl = u; saveSetting('supportUrl', u); }
+  if (c.body.payEtaH !== undefined) { const n = c.body.payEtaH; if (!Number.isSafeInteger(n) || n < 0 || n > 720) fail(400, 'BAD_AMOUNT'); SETTINGS.payEtaH = n; saveSetting('payEtaH', n); }
+  if (c.body.faq !== undefined) { if (!Array.isArray(c.body.faq) || c.body.faq.length > 30) fail(400, 'BAD_AMOUNT'); SETTINGS.faq = sanitizeFaq(c.body.faq); saveSetting('faq', JSON.stringify(SETTINGS.faq)); }
   for (const k of ['payUrlStars', 'payUrlGift']) {
     if (c.body[k] === undefined) continue; const u = String(c.body[k]).trim() || '{profile}';
     if (!/^(https:\/\/t\.me\/|tg:\/\/)/i.test(u.replace('{profile}', 'https://t.me/x'))) fail(400, 'BAD_URL'); SETTINGS[k] = u; saveSetting(k, u);
@@ -1336,6 +1373,7 @@ const ROUTES = [
   ['POST', /^\/api\/lottery\/open$/, H_.lotteryOpen, 'user'],
   ['POST', /^\/api\/lottery\/convert$/, H_.lotteryConvert, 'user'],
   ['POST', /^\/api\/daily$/, H_.daily, 'user'],
+  ['POST', /^\/api\/notif$/, H_.notifSet, 'user'],
   ['GET', /^\/api\/captcha$/, H_.captchaGet, 'user'],
   ['POST', /^\/api\/captcha\/verify$/, H_.captchaVerify, 'user'],
   ['POST', /^\/api\/spin$/, H_.spin, 'user'],
@@ -1510,6 +1548,74 @@ async function recheckSubs() {
 }
 
 // ───────────────────────── start ─────────────────────────
+// ───────────────────────── bot reminders ─────────────────────────
+const NMSG = {
+  en: { daily: '🎁 Your daily reward is ready! Open the app to claim it.', risk: (n) => `🔥 Your ${n}-day streak ends soon! Claim today's reward to keep it.`, adRest: '⏰ Rest time is over — ad tasks are available again!', newSub: (ch, r) => `📢 New channel task: join ${ch} and earn ${r}!`, open: '🚀 Open' },
+  fa: { daily: '🎁 جایزه‌ی روزانه‌ات آماده است! برای دریافت، برنامه را باز کن.', risk: (n) => `🔥 زنجیره‌ی ${n} روزه‌ات رو به پایان است! جایزه‌ی امروز را بگیر تا از دست نرود.`, adRest: '⏰ زمان استراحت تمام شد — تسک‌های تبلیغاتی دوباره فعال شدند!', newSub: (ch, r) => `📢 تسک جدید عضویت: عضو ${ch} شو و ${r} بگیر!`, open: '🚀 باز کردن' },
+  ar: { daily: '🎁 مكافأتك اليومية جاهزة! افتح التطبيق لاستلامها.', risk: (n) => `🔥 سلسلتك لمدة ${n} أيام توشك على الانتهاء! استلم مكافأة اليوم.`, adRest: '⏰ انتهت فترة الراحة — مهام الإعلانات متاحة مجدداً!', newSub: (ch, r) => `📢 مهمة قناة جديدة: انضم إلى ${ch} واحصل على ${r}!`, open: '🚀 فتح' },
+  ru: { daily: '🎁 Ваша ежедневная награда готова! Откройте приложение.', risk: (n) => `🔥 Серия из ${n} дн. скоро прервётся! Заберите награду сегодня.`, adRest: '⏰ Перерыв окончен — рекламные задания снова доступны!', newSub: (ch, r) => `📢 Новое задание: подпишитесь на ${ch} и получите ${r}!`, open: '🚀 Открыть' },
+};
+const nl = (l) => (NMSG[String(l || '').slice(0, 2)] ? String(l).slice(0, 2) : 'en');
+/** one reminder to one user; `capped` reminders count against the per-day limit; a user who blocked the bot is switched off */
+async function sendNotif(uid, lang, kind, text, capped) {
+  const t = now(); const day = Math.floor(t / (24 * H));
+  if (capped) {
+    const u = q('SELECT notif_day, notif_n FROM users WHERE id=?').get(uid); if (!u) return false;
+    const n = u.notif_day === day ? u.notif_n : 0; if (n >= NOTIF.maxPerDay) return false;
+    q('UPDATE users SET notif_day=?, notif_n=? WHERE id=?').run(day, n + 1, uid);
+  }
+  const body = { chat_id: uid, text };
+  if (/^https:\/\//i.test(cfg.webappUrl)) body.reply_markup = { inline_keyboard: [[{ text: NMSG[nl(lang)].open, web_app: { url: cfg.webappUrl } }]] };
+  try {
+    const r = await tg('sendMessage', body);
+    if (r && r.ok) { NSTAT[kind] = (NSTAT[kind] || 0) + 1; return true; }
+    if (r && (r.error_code === 403 || r.error_code === 400)) { q('UPDATE users SET notif_off=1 WHERE id=?').run(uid); NSTAT.blocked++; } // blocked the bot / chat not found
+  } catch (e) { log('reminder failed', uid, e.message); }
+  return false;
+}
+let remBusy = false;
+async function runReminders() {
+  if (remBusy || !cfg.botToken || !NOTIF.on) return; remBusy = true;
+  try {
+    const t = now(); const D = RULES.dailyMs; const active = t - 30 * 24 * H;
+    const base = 'banned=0 AND flagged=0 AND notif_off=0 AND last_seen>?';
+    if (NOTIF.daily) {
+      for (const u of q(`SELECT id, lang, daily_next_at d FROM users WHERE ${base} AND daily_next_at>0 AND daily_next_at<=? AND daily_next_at>? AND n_daily<>daily_next_at LIMIT 200`).all(active, t, t - 2 * D)) {
+        q('UPDATE users SET n_daily=? WHERE id=?').run(u.d, u.id); await sendNotif(u.id, u.lang, 'daily', NMSG[nl(u.lang)].daily, true); await sleep(40);
+      }
+    }
+    if (NOTIF.risk) {
+      for (const u of q(`SELECT id, lang, streak, daily_next_at d FROM users WHERE ${base} AND streak>=2 AND daily_next_at>0 AND daily_next_at+?<=? AND daily_next_at+?>? AND n_risk<>daily_next_at LIMIT 200`).all(active, Math.floor(D / 2), t, D, t)) {
+        q('UPDATE users SET n_risk=? WHERE id=?').run(u.d, u.id); await sendNotif(u.id, u.lang, 'risk', NMSG[nl(u.lang)].risk(u.streak), true); await sleep(40);
+      }
+    }
+    if (NOTIF.adRest) {
+      const keys = Object.keys(TASKS).filter((k) => TASKS[k].type === 'ad' && TASKS[k].enabled);
+      if (keys.length) {
+        const rows = q(`SELECT l.user_id id, l.task, l.reset_at r, u.lang FROM task_limits l JOIN users u ON u.id=l.user_id WHERE u.banned=0 AND u.flagged=0 AND u.notif_off=0 AND u.last_seen>? AND l.reset_at>0 AND l.reset_at<=? AND l.reset_at>? AND l.n_reset<>l.reset_at AND l.task IN (${keys.map(() => '?').join(',')}) LIMIT 400`).all(active, t, t - 24 * H, ...keys);
+        const seen = new Set();
+        for (const r of rows) {
+          q('UPDATE task_limits SET n_reset=? WHERE user_id=? AND task=?').run(r.r, r.id, r.task);
+          if (seen.has(r.id)) continue; seen.add(r.id);
+          await sendNotif(r.id, r.lang, 'adRest', NMSG[nl(r.lang)].adRest, true); await sleep(40);
+        }
+      }
+    }
+  } catch (e) { log('reminders error', e.message); } finally { remBusy = false; }
+}
+/** a new subscribe task was added → tell every recently active user (throttled; not counted in the daily limit) */
+async function broadcastNewSub(key, d) {
+  if (!cfg.botToken || !NOTIF.on || !NOTIF.newSub) return;
+  const ids = q('SELECT id, lang FROM users WHERE banned=0 AND flagged=0 AND notif_off=0 AND last_seen>?').all(now() - 30 * 24 * H);
+  let sent = 0;
+  for (const u of ids) {
+    const rw = d.rewardType === 'coins' ? `${d.reward} 🪙` : `${d.reward / 1000} ⭐`;
+    if (await sendNotif(u.id, u.lang, 'newSub', NMSG[nl(u.lang)].newSub(d.channel, rw), false)) sent++;
+    await sleep(50);
+  }
+  logAdmin('notify_new_sub', key, `sent ${sent}/${ids.length}`);
+}
+
 function maintenance() {
   try {
     q("DELETE FROM sessions WHERE started_at<? AND task!='spin_claim'").run(now() - 24 * H);
@@ -1525,6 +1631,7 @@ server.listen(cfg.port, async () => {
   backupSvc.start();
   runLottery(); setInterval(runLottery, 60000).unref(); // closes + draws an ended lottery event
   setInterval(maintenance, H).unref();
+  setInterval(runReminders, 60000).unref();
   setInterval(recheckSubs, Math.max(1, Math.min(300, RULES.subRecheckSec)) * 1000).unref();
   if (cfg.botToken) {
     try {
