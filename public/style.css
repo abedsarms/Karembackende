@@ -905,4 +905,12 @@ body.loading .container, body.loading .bottom-nav { visibility: hidden; }
 .tads-box { margin-top: 12px; padding: 12px; }
 .tads-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; font-size: 13px; }
 .tads-head .small { font-size: 11px; opacity: .75; }
+.streak-line { color: #ffb347; font-weight: 600; margin: 4px 0 8px; }
+.streak-line:empty { display: none; }
+.chk-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.help-btn { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid rgba(167, 139, 250, .5); background: rgba(167, 139, 250, .12); color: #e9e3ff; font: inherit; cursor: pointer; }
+.faq-item { border-bottom: 1px solid rgba(255, 255, 255, .1); padding: 8px 0; }
+.faq-item summary { cursor: pointer; font-weight: 600; }
+.faq-item p { margin: 6px 0 0; opacity: .85; white-space: pre-line; font-size: 14px; }
+.faq-support { width: 100%; margin-top: 12px; }
 .terms-link { color: #a78bfa; font-size: 13px; text-decoration: underline; }

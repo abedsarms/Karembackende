@@ -137,12 +137,15 @@
     $('userCoins').textContent = String(S.coins || 0);
     if (!$('coinBadgeIco').firstChild && window.LotteryArt) { $('coinBadgeIco').append(LotteryArt.coin(18)); $('lotCoinIco').append(LotteryArt.coin(20)); }
     $('walletBalance').textContent = fmt(S.balance) + ' ⭐';
-    $('dailyRewardBadge').textContent = '⭐ ' + fmt(S.daily.reward);
+    $('dailyRewardBadge').textContent = '⭐ ' + fmt(S.daily.reward + (S.daily.bonus || 0));
+    { const d = S.daily; $('streakLine').textContent = d.streakOn === false ? '' : d.streak ? tr('streakLine', { n: d.streak, b: fmt(d.bonus || 0) }) : tr('streakStart');
+      $('notifRow').classList.toggle('hidden', !S.config.notifAvail); $('notifChk').checked = !S.notifOff; }
     $('refDesc').innerHTML = rich(tr('refDesc', { n: S.config.refAdsNeeded, b: fmt(S.config.refBonus), p: S.config.refPct }));
     $('refCountText').innerHTML = rich(tr('refCount', { n: S.refs.count, a: S.refs.active }));
     $('refLinkInput').value = S.refs.link || tr('refNoLink');
     $('minWithdraw').innerHTML = rich(tr('minWithdraw', { n: fmt(S.config.minWithdraw) }));
     $('withdrawAmount').min = fmt(S.config.minWithdraw);
+    { const sp = S.config.support || {}; $('payEta').textContent = sp.etaH ? tr('payEta', { h: sp.etaH }) : ''; }
     $('userRank').textContent = S.league.rank ? '#' + S.league.rank : '—';
     $('userScore').textContent = fmt(S.league.score);
     $('capRewardText').textContent = tr('capRewardHint', { n: fmt(S.config.captchaReward) });
@@ -282,6 +285,15 @@
     if (window.tads) return run();
     const sc = document.createElement('script'); sc.src = 'https://w.tads.me/widget.js'; sc.async = true; sc.onload = run; sc.onerror = () => fail('could not load https://w.tads.me/widget.js (blocked or offline)'); document.head.append(sc);
   }
+  function openHelp() {
+    const sp = (S.config && S.config.support) || {}; const nodes = [];
+    const items = sp.faq && sp.faq.length ? sp.faq : [1, 2, 3, 4, 5, 6].map((i) => ({ q: tr('faq' + i + 'q'), a: tr('faq' + i + 'a', { h: sp.etaH || 48 }) }));
+    items.forEach((it) => { const d = el('details', 'faq-item'); d.append(el('summary', '', it.q), el('p', '', it.a)); nodes.push(d); });
+    if (sp.url) { const b = el('button', 'btn-orange faq-support', tr('contactSupport')); b.type = 'button'; b.addEventListener('click', () => openUrl(sp.url)); nodes.push(b); }
+    openLotModal(tr('helpBtn'), nodes);
+  }
+  if ($('notifChk')) $('notifChk').addEventListener('change', async (e) => { try { applyState((await api('/api/notif', { off: !e.target.checked })).state); } catch { /* ignore */ } });
+  if ($('helpBtn')) $('helpBtn').addEventListener('click', () => { toggleModal(false); openHelp(); });
   const termsLink = $('termsLink');
   if (termsLink) termsLink.addEventListener('click', (e) => { if (tg && tg.openLink) { e.preventDefault(); tg.openLink(location.origin + '/terms.html'); } });
   async function refreshState() { try { applyState((await api('/api/state')).state); } catch { /* ignore */ } }

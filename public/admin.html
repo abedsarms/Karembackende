@@ -91,10 +91,25 @@
                     <label>پاداش هر کلیک تایید‌شده‌ی TADS (🪙 سکه؛ ۰ = بدون پاداش)<input id="setTadsCoins" type="number" min="0" max="1000" dir="ltr"></label>
                     <label>حداقل فاصله بین دو پاداش TADS برای یک کاربر (ثانیه)<input id="setTadsCooldown" type="number" min="0" max="86400" dir="ltr"></label>
                     <label>حداکثر پاداش TADS در ۲۴ ساعت برای هر کاربر<input id="setTadsDaily" type="number" min="0" max="1000" dir="ltr"></label>
+                    <h4>اعلان‌های ربات و زنجیره‌ی روزانه (Streak)</h4>
+                    <label class="chk"><input id="setNotifOn" type="checkbox"> کلید اصلی اعلان‌های ربات (خاموش = هیچ اعلانی ارسال نمی‌شود)</label>
+                    <label class="chk"><input id="setNotifDaily" type="checkbox"> 🎁 «جایزه‌ی روزانه آماده است»</label>
+                    <label class="chk"><input id="setNotifRisk" type="checkbox"> 🔥 «زنجیره در خطر است» (۱۲ ساعت مانده به قطع شدن)</label>
+                    <label class="chk"><input id="setNotifAdRest" type="checkbox"> ⏰ «زمان استراحت تبلیغ تمام شد» (بعد از رسیدن به سقف تسک تبلیغاتی)</label>
+                    <label class="chk"><input id="setNotifNewSub" type="checkbox"> 📢 «تسک جدید سابسکرایب» (هنگام ساختن تسک عضویت جدید برای همه‌ی کاربران فعال ۳۰ روز اخیر)</label>
+                    <label>حداکثر اعلان در روز برای هر کاربر (به‌جز اعلان تسک جدید)<input id="setNotifMax" type="number" min="1" max="20" dir="ltr"></label>
+                    <p class="hint" id="notifStat"></p>
+                    <label class="chk"><input id="setStreakOn" type="checkbox"> زنجیره‌ی روزانه (پاداش اضافه برای روزهای پشت‌سرهم)</label>
+                    <label>پاداش اضافه به ازای هر روز زنجیره (⭐، مثلاً 0.01)<input id="setStreakStep" type="number" step="0.001" min="0" dir="ltr"></label>
+                    <label>سقف روزهای زنجیره‌ی دارای پاداش<input id="setStreakCap" type="number" min="0" max="365" dir="ltr"></label>
+                    <h4>پشتیبانی و راهنما</h4>
+                    <label>لینک پشتیبانی (آیدی یا کانال تلگرام، مثلاً https://t.me/mysupport؛ خالی = دکمه نمایش داده نمی‌شود)<input id="setSupport" type="text" dir="ltr"></label>
+                    <label>زمان تقریبی پرداخت برداشت (ساعت؛ ۰ = نمایش داده نشود)<input id="setEta" type="number" min="0" max="720" dir="ltr"></label>
+                    <label>سوالات متداول (هر سوال یک بلوک: خط اول سوال، خطوط بعد جواب؛ بین بلوک‌ها یک خط شامل --- بگذارید. خالی = متن پیش‌فرض ۴ زبانه)<textarea id="setFaq" rows="10" dir="auto"></textarea></label>
                     <h4>روش‌های برداشت (خاموش/روشن)</h4>
-                    <label class="chk"><input id="setPayGift" type="checkbox"> 🎁 برداشت گیفت</label>
-                    <label class="chk"><input id="setPayBalance" type="checkbox"> ⭐ برداشت استارز (موجودی)</label>
-                    <label class="chk"><input id="setPayCrypto" type="checkbox"> 💎 برداشت کریپتو (USDT؛ پرداخت دستی)</label>
+                    <label class="chk"><input id="setOnGift" type="checkbox"> 🎁 برداشت گیفت</label>
+                    <label class="chk"><input id="setOnBalance" type="checkbox"> ⭐ برداشت استارز (موجودی)</label>
+                    <label class="chk"><input id="setOnCrypto" type="checkbox"> 💎 برداشت کریپتو (USDT؛ پرداخت دستی)</label>
                     <label>نرخ تبدیل: هر ⭐ چند دلار (مثلاً 0.01)<input id="setCryptoRate" type="number" step="0.001" min="0.0001" max="1" dir="ltr"></label>
                     <label>حداقل برداشت کریپتو (دلار)<input id="setCryptoMin" type="number" step="0.5" min="0" dir="ltr"></label>
                     <label class="chk"><input id="setTadsTest" type="checkbox"> حالت تست TADS (تبلیغ نمونه، بدون درآمد واقعی؛ برای راه‌اندازی اولیه)</label>

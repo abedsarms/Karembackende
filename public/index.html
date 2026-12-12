@@ -56,6 +56,7 @@
                     <span class="reward-badge" id="dailyRewardBadge">⭐ 0.2</span>
                 </div>
                 <p class="hint" data-i18n="dailyDesc">Claim your free reward every 24 hours!</p>
+                <p class="hint streak-line" id="streakLine"></p>
                 <button type="button" id="dailyBtn" class="btn-green" data-i18n="dailyBtn">Claim Daily Reward</button>
                 <div class="channel-status-msg" id="dailyStatus" role="status" aria-live="polite"></div>
             </div>
@@ -173,6 +174,7 @@
             <div class="card center">
                 <h3 data-i18n="walletTitle">Withdraw ⭐ 💳</h3>
                 <p class="hint rich" id="minWithdraw"></p>
+                <p class="hint" id="payEta"></p>
                 <div class="stat-box">
                     <span data-i18n="balanceLabel">Balance:</span>
                     <h2 id="walletBalance">0 ⭐</h2>
@@ -223,6 +225,8 @@
                     <option value="ru">Русский</option>
                 </select>
             </div>
+            <div class="setting-item" id="notifRow"><label class="chk-row"><input type="checkbox" id="notifChk"> <span data-i18n="notifLabel">Bot reminders</span></label></div>
+            <div class="setting-item"><button type="button" id="helpBtn" class="help-btn" data-i18n="helpBtn">❓ Help &amp; Support</button></div>
             <div class="setting-item"><a id="termsLink" class="terms-link" href="/terms.html" target="_blank" rel="noopener" data-i18n="terms">Terms &amp; Privacy</a></div>
         </div>
     </div>
