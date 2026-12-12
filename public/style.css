@@ -924,3 +924,14 @@ body.loading .container, body.loading .bottom-nav { visibility: hidden; }
 .faq-item p { margin: 6px 0 0; opacity: .85; white-space: pre-line; font-size: 14px; }
 .faq-support { width: 100%; margin-top: 12px; }
 .terms-link { color: #a78bfa; font-size: 13px; text-decoration: underline; }
+
+/* compact daily card (streak): less vertical space */
+.card-daily { padding: 10px 12px; margin-bottom: 10px; }
+.card-daily .channel-info { margin-bottom: 4px; }
+.card-daily .channel-name { font-size: 14px; }
+.card-daily > .hint:not(.streak-line) { display: none; }
+.card-daily .streak-path { margin: 16px 10px 22px; }
+.card-daily .streak-line { margin: 0 0 6px; font-size: 11px; }
+.card-daily #dailyBtn { padding: 8px; font-size: 14px; border-radius: 12px; }
+.card-daily .channel-status-msg { margin-top: 4px; min-height: 0; }
+.card-daily .channel-status-msg:empty { display: none; }
