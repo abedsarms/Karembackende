@@ -64,7 +64,7 @@
     current = name;
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name));
-    ({ dash: loadDash, users: () => loadUsers(0), wd: loadWd, ads: loadAds, wheel: loadWheel, lot: loadLot, act: loadAct, log: loadLog })[name]();
+    ({ dash: loadDash, users: () => loadUsers(0), wd: loadWd, ads: loadAds, settings: loadAds, wheel: loadWheel, lot: loadLot, act: loadAct, log: loadLog })[name]();
   }
   $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button[data-tab]'); if (b) loadTab(b.dataset.tab); });
 
@@ -253,10 +253,27 @@
   }
   $('addAd').addEventListener('click', () => openTask(null, 'ad'));
   $('addSub').addEventListener('click', () => openTask(null, 'sub'));
-  $('settingsForm').addEventListener('submit', async (e) => {
+  // each settings form saves only its own section
+  const csv = (id) => $(id).value.split(/[,،\s]+/).filter(Boolean);
+  const SEC = {
+    fLimits: () => ({ perTaskLimit: parseInt($('setLimit').value, 10), windowH: parseInt($('setWindow').value, 10), spinAdUrl: $('setSpinAd').value.trim() }),
+    fPay: () => ({ payUrlStars: $('setPayStars').value.trim(), payUrlGift: $('setPayGift').value.trim(), payGift: $('setOnGift').checked, payBalance: $('setOnBalance').checked, payCrypto: $('setOnCrypto').checked, cryptoRate: parseFloat($('setCryptoRate').value) || 0.01, cryptoMinUsd: parseFloat($('setCryptoMin').value) || 0 }),
+    fAdsg: () => ({ adsgOn: $('setAdsgOn').checked, adsgId: $('setAdsgId').value.trim(), adsgType: $('setAdsgType').value, adsgReward: $('setAdsgType').value === 'stars' ? Math.round((parseFloat($('setAdsgReward').value) || 0) * 1000) : Math.round(parseFloat($('setAdsgReward').value) || 0), adsgCooldown: parseInt($('setAdsgCooldown').value, 10) || 0, adsgDaily: parseInt($('setAdsgDaily').value, 10) || 0, adsgMinWatch: parseInt($('setAdsgMin').value, 10) || 0, adsgDebug: $('setAdsgDebug').checked }),
+    fTads: () => ({ tadsId: $('setTadsId').value.trim(), tadsDebug: $('setTadsDebug').checked, tadsTest: $('setTadsTest').checked, tadsCoins: parseInt($('setTadsCoins').value, 10) || 0, tadsCooldown: parseInt($('setTadsCooldown').value, 10) || 0, tadsDaily: parseInt($('setTadsDaily').value, 10) || 0 }),
+    fNotif: () => ({ notifOn: $('setNotifOn').checked, notifDaily: $('setNotifDaily').checked, notifRisk: $('setNotifRisk').checked, notifAdRest: $('setNotifAdRest').checked, notifNewSub: $('setNotifNewSub').checked, notifMax: parseInt($('setNotifMax').value, 10) || 3 }),
+    fStreak: () => ({ streakOn: $('setStreakOn').checked, streakBonuses: csv('setStreakBonuses').map((x) => Math.round(parseFloat(x) * 1000)), streakMarks: csv('setStreakMarks').map(Number) }),
+    fSupport: () => ({ supportUrl: $('setSupport').value.trim(), payEtaH: parseInt($('setEta').value, 10) || 0, faq: $('setFaq').value.split(/\n-{3,}\n/).map((b) => { const l = b.trim().split('\n'); return { q: (l.shift() || '').trim(), a: l.join('\n').trim() }; }).filter((x) => x.q && x.a) }),
+  };
+  Object.keys(SEC).forEach((id) => $(id).addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (await guard(() => api('/api/admin/settings', { perTaskLimit: parseInt($('setLimit').value, 10), windowH: parseInt($('setWindow').value, 10), spinAdUrl: $('setSpinAd').value.trim(), payUrlStars: $('setPayStars').value.trim(), payUrlGift: $('setPayGift').value.trim(), adsgOn: $('setAdsgOn').checked, adsgId: $('setAdsgId').value.trim(), adsgType: $('setAdsgType').value, adsgReward: $('setAdsgType').value === 'stars' ? Math.round((parseFloat($('setAdsgReward').value) || 0) * 1000) : Math.round(parseFloat($('setAdsgReward').value) || 0), adsgCooldown: parseInt($('setAdsgCooldown').value, 10) || 0, adsgDaily: parseInt($('setAdsgDaily').value, 10) || 0, adsgMinWatch: parseInt($('setAdsgMin').value, 10) || 0, adsgDebug: $('setAdsgDebug').checked, notifOn: $('setNotifOn').checked, notifDaily: $('setNotifDaily').checked, notifRisk: $('setNotifRisk').checked, notifAdRest: $('setNotifAdRest').checked, notifNewSub: $('setNotifNewSub').checked, notifMax: parseInt($('setNotifMax').value, 10) || 3, streakOn: $('setStreakOn').checked, streakBonuses: $('setStreakBonuses').value.split(/[,،\s]+/).filter(Boolean).map((x) => Math.round(parseFloat(x) * 1000)), streakMarks: $('setStreakMarks').value.split(/[,،\s]+/).filter(Boolean).map(Number), supportUrl: $('setSupport').value.trim(), payEtaH: parseInt($('setEta').value, 10) || 0, faq: $('setFaq').value.split(/\n-{3,}\n/).map((b) => { const l = b.trim().split('\n'); return { q: (l.shift() || '').trim(), a: l.join('\n').trim() }; }).filter((x) => x.q && x.a), payGift: $('setOnGift').checked, payBalance: $('setOnBalance').checked, payCrypto: $('setOnCrypto').checked, cryptoRate: parseFloat($('setCryptoRate').value) || 0.01, cryptoMinUsd: parseFloat($('setCryptoMin').value) || 0, tadsId: $('setTadsId').value.trim(), tadsDebug: $('setTadsDebug').checked, tadsTest: $('setTadsTest').checked, tadsCoins: parseInt($('setTadsCoins').value, 10) || 0, tadsCooldown: parseInt($('setTadsCooldown').value, 10) || 0, tadsDaily: parseInt($('setTadsDaily').value, 10) || 0 }))) { toast('ذخیره شد', 'good'); loadAds(); }
-  });
+    if (await guard(() => api('/api/admin/settings', SEC[id]()))) { toast('ذخیره شد', 'good'); loadAds(); }
+  }));
+  // small sub-tabs inside a tab
+  document.querySelectorAll('.subnav').forEach((nav) => nav.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-sub]'); if (!b) return; const sec = nav.parentElement;
+    nav.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    sec.querySelectorAll(':scope > .subpane').forEach((pn) => pn.classList.toggle('active', pn.id === b.dataset.sub));
+  }));
 
   function openTask(t, type) {
     const isNew = !t; type = t ? t.type : type; const isSub = type === 'sub';

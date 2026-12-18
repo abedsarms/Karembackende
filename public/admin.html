@@ -29,6 +29,7 @@
                 <button type="button" data-tab="users">👥 کاربران</button>
                 <button type="button" data-tab="wd">💸 برداشت‌ها <b id="wdBadge" class="badge hidden"></b></button>
                 <button type="button" data-tab="ads">📢 تبلیغات و کانال‌ها</button>
+                <button type="button" data-tab="settings">⚙️ تنظیمات عمومی</button>
                 <button type="button" data-tab="wheel">🎡 گردونه شانس</button>
                 <button type="button" data-tab="lot">🎁 جعبه‌های شانس</button>
                 <button type="button" data-tab="act">⚡ فعالیت</button>
@@ -76,18 +77,32 @@
             </section>
 
             <section id="tab-ads" class="tab">
-                <div class="sec-head"><h2>📢 تبلیغات</h2><button type="button" class="btn small primary" id="addAd">➕ افزودن تبلیغ</button></div>
+                <h2>📢 تبلیغات و کانال‌ها</h2>
+                <div class="subnav">
+                    <button type="button" data-sub="sp-ads" class="on">📢 تبلیغات</button>
+                    <button type="button" data-sub="sp-subs">🔔 کانال‌های عضویت</button>
+                    <button type="button" data-sub="sp-limits">⏱ محدودیت تسک‌ها</button>
+                    <button type="button" data-sub="sp-adsg">📺 Adsgram</button>
+                    <button type="button" data-sub="sp-tads">🛰 TADS</button>
+                </div>
+                <div class="subpane active" id="sp-ads">
+                <div class="sec-head"><h3 class="sp-t">📢 تبلیغات</h3><button type="button" class="btn small primary" id="addAd">➕ افزودن تبلیغ</button></div>
                 <div id="adsTable"></div>
-                <div class="sec-head"><h2>🔔 کانال‌های عضویت</h2><button type="button" class="btn small primary" id="addSub">➕ افزودن کانال</button></div>
+                </div>
+                <div class="subpane" id="sp-subs">
+                <div class="sec-head"><h3 class="sp-t">🔔 کانال‌های عضویت</h3><button type="button" class="btn small primary" id="addSub">➕ افزودن کانال</button></div>
                 <div id="subsTable"></div>
-                <h2>⚙️ تنظیمات عمومی</h2>
-                <form id="settingsForm" class="card form-grid">
+                </div>
+                <div class="subpane" id="sp-limits">
+                    <form id="fLimits" class="card form-grid" data-sec="fLimits">
                     <label>پیش‌فرض: تعداد تبلیغ مجاز برای هر کاربر در هر تسک (هر تبلیغ می‌تواند عدد جداگانه داشته باشد)<input id="setLimit" type="number" min="1" max="1000" dir="ltr" required></label>
                     <label>پیش‌فرض: ساعت استراحت بعد از رسیدن به سقف (بازه‌ی ریست)<input id="setWindow" type="number" min="1" max="720" dir="ltr" required></label>
                     <label>لینک تبلیغ گردونه شانس (بعد از چرخش)<input id="setSpinAd" type="url" dir="ltr" placeholder="https://…"></label>
-                    <label>لینک «ارسال استارز» در تب برداشت‌ها (پیش‌فرض: پروفایل کاربر). می‌توانید {profile} {uid} {username} بگذارید<input id="setPayStars" type="text" dir="ltr" placeholder="{profile}"></label>
-                    <label>لینک «خرید/ارسال گیفت» در تب برداشت‌ها (پیش‌فرض: پروفایل کاربر)<input id="setPayGift" type="text" dir="ltr" placeholder="{profile}"></label>
-                    <h4>📺 تبلیغ ویدیویی Adsgram (پاداش‌دار)</h4>
+                        <button class="btn primary" type="submit">ذخیره</button>
+                    </form>
+                </div>
+                <div class="subpane" id="sp-adsg">
+                    <form id="fAdsg" class="card form-grid" data-sec="fAdsg">
                     <label class="chk"><input id="setAdsgOn" type="checkbox"> فعال (نمایش کارت «تماشای تبلیغ» در صفحه‌ی اصلی)</label>
                     <label>Block ID بلوک Reward (در پنل Adsgram، مثلاً 66231)<input id="setAdsgId" type="text" dir="ltr" placeholder="66231"></label>
                     <label>نوع پاداش<select id="setAdsgType"><option value="coins">🪙 سکه</option><option value="stars">⭐ استارز</option></select></label>
@@ -96,11 +111,46 @@
                     <label>سقف تعداد تبلیغ در ۲۴ ساعت برای هر کاربر<input id="setAdsgDaily" type="number" min="0" max="1000" dir="ltr"></label>
                     <label>حداقل زمان تماشا قبل از پرداخت پاداش (ثانیه؛ ضد تقلب)<input id="setAdsgMin" type="number" min="0" max="120" dir="ltr"></label>
                     <label class="chk"><input id="setAdsgDebug" type="checkbox"> حالت عیب‌یابی (در خطا دلیل را به کاربر نشان می‌دهد؛ بعد از راه‌اندازی خاموش کنید)</label>
+                        <button class="btn primary" type="submit">ذخیره</button>
+                    </form>
+                </div>
+                <div class="subpane" id="sp-tads">
+                    <form id="fTads" class="card form-grid" data-sec="fTads">
                     <label>شناسه‌ی ویجت TADS (برای نمایش تبلیغ حامی در صفحه‌ی اصلی؛ خالی = خاموش)<input id="setTadsId" type="text" inputmode="numeric" dir="ltr" placeholder="13628"></label>
                     <label>پاداش هر کلیک تایید‌شده‌ی TADS (🪙 سکه؛ ۰ = بدون پاداش)<input id="setTadsCoins" type="number" min="0" max="1000" dir="ltr"></label>
                     <label>حداقل فاصله بین دو پاداش TADS برای یک کاربر (ثانیه)<input id="setTadsCooldown" type="number" min="0" max="86400" dir="ltr"></label>
                     <label>حداکثر پاداش TADS در ۲۴ ساعت برای هر کاربر<input id="setTadsDaily" type="number" min="0" max="1000" dir="ltr"></label>
-                    <h4>اعلان‌های ربات و زنجیره‌ی روزانه (Streak)</h4>
+                    <label class="chk"><input id="setTadsTest" type="checkbox"> حالت تست TADS (تبلیغ نمونه، بدون درآمد واقعی؛ برای راه‌اندازی اولیه)</label>
+                    <label class="chk"><input id="setTadsDebug" type="checkbox"> نمایش پیام خطای تبلیغ TADS داخل مینی‌اپ (فقط برای تست؛ بعد از راه‌اندازی خاموش کنید)</label>
+                    <label>آدرس Webhook برای TADS (محرمانه؛ در فرم ویجت، فیلد Webhook URL با روش POST بگذارید)<input id="setTadsHook" type="text" dir="ltr" readonly><button type="button" class="btn small primary" id="copyTadsHook">📋 کپی آدرس Webhook</button></label>
+                        <button class="btn primary" type="submit">ذخیره</button>
+                    </form>
+                </div>
+                <p class="muted" id="adsHint"></p>
+            </section>
+
+            <section id="tab-settings" class="tab">
+                <h2>⚙️ تنظیمات عمومی</h2>
+                <div class="subnav">
+                    <button type="button" data-sub="sp-pay" class="on">💸 روش‌های برداشت</button>
+                    <button type="button" data-sub="sp-notif">🔔 اعلان‌های ربات</button>
+                    <button type="button" data-sub="sp-streak">🔥 زنجیره‌ی روزانه</button>
+                    <button type="button" data-sub="sp-support">❓ پشتیبانی و راهنما</button>
+                </div>
+                <div class="subpane active" id="sp-pay">
+                    <form id="fPay" class="card form-grid" data-sec="fPay">
+                    <label class="chk"><input id="setOnGift" type="checkbox"> 🎁 برداشت گیفت</label>
+                    <label class="chk"><input id="setOnBalance" type="checkbox"> ⭐ برداشت استارز (موجودی)</label>
+                    <label class="chk"><input id="setOnCrypto" type="checkbox"> 💎 برداشت کریپتو (USDT؛ پرداخت دستی)</label>
+                    <label>نرخ تبدیل: هر ⭐ چند دلار (مثلاً 0.01)<input id="setCryptoRate" type="number" step="0.001" min="0.0001" max="1" dir="ltr"></label>
+                    <label>حداقل برداشت کریپتو (دلار)<input id="setCryptoMin" type="number" step="0.5" min="0" dir="ltr"></label>
+                    <label>لینک «ارسال استارز» در تب برداشت‌ها (پیش‌فرض: پروفایل کاربر). می‌توانید {profile} {uid} {username} بگذارید<input id="setPayStars" type="text" dir="ltr" placeholder="{profile}"></label>
+                    <label>لینک «خرید/ارسال گیفت» در تب برداشت‌ها (پیش‌فرض: پروفایل کاربر)<input id="setPayGift" type="text" dir="ltr" placeholder="{profile}"></label>
+                        <button class="btn primary" type="submit">ذخیره</button>
+                    </form>
+                </div>
+                <div class="subpane" id="sp-notif">
+                    <form id="fNotif" class="card form-grid" data-sec="fNotif">
                     <label class="chk"><input id="setNotifOn" type="checkbox"> کلید اصلی اعلان‌های ربات (خاموش = هیچ اعلانی ارسال نمی‌شود)</label>
                     <label class="chk"><input id="setNotifDaily" type="checkbox"> 🎁 «جایزه‌ی روزانه آماده است»</label>
                     <label class="chk"><input id="setNotifRisk" type="checkbox"> 🔥 «زنجیره در خطر است» (۱۲ ساعت مانده به قطع شدن)</label>
@@ -108,26 +158,27 @@
                     <label class="chk"><input id="setNotifNewSub" type="checkbox"> 📢 «تسک جدید سابسکرایب» (هنگام ساختن تسک عضویت جدید برای همه‌ی کاربران فعال ۳۰ روز اخیر)</label>
                     <label>حداکثر اعلان در روز برای هر کاربر (به‌جز اعلان تسک جدید)<input id="setNotifMax" type="number" min="1" max="20" dir="ltr"></label>
                     <p class="hint" id="notifStat"></p>
+                        <button class="btn primary" type="submit">ذخیره</button>
+                    </form>
+                </div>
+                <div class="subpane" id="sp-streak">
+                    <form id="fStreak" class="card form-grid" data-sec="fStreak">
                     <label class="chk"><input id="setStreakOn" type="checkbox"> زنجیره‌ی روزانه (پاداش اضافه برای روزهای پشت‌سرهم)</label>
                     <label>پاداش اضافه‌ی هر روز زنجیره (⭐) به ترتیب روز ۱، ۲، ۳، … با کاما جدا کنید. تعداد مقادیر = طول مسیر (۲ تا ۳۰ روز)، آخرین مقدار جایزه‌ی ویژه‌ی روز آخر 🎁 است<input id="setStreakBonuses" type="text" dir="ltr" placeholder="0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.07"></label>
                     <label>روزهایی که روی مسیر نشانه‌گذاری شوند (با کاما، حداکثر ۸؛ روز آخر و امروز همیشه نمایش داده می‌شوند)<input id="setStreakMarks" type="text" dir="ltr" placeholder="1, 3, 5, 7"></label>
-                    <h4>پشتیبانی و راهنما</h4>
+                        <button class="btn primary" type="submit">ذخیره</button>
+                    </form>
+                </div>
+                <div class="subpane" id="sp-support">
+                    <form id="fSupport" class="card form-grid" data-sec="fSupport">
                     <label>لینک پشتیبانی (آیدی یا کانال تلگرام، مثلاً https://t.me/mysupport؛ خالی = دکمه نمایش داده نمی‌شود)<input id="setSupport" type="text" dir="ltr"></label>
                     <label>زمان تقریبی پرداخت برداشت (ساعت؛ ۰ = نمایش داده نشود)<input id="setEta" type="number" min="0" max="720" dir="ltr"></label>
                     <label>سوالات متداول (هر سوال یک بلوک: خط اول سوال، خطوط بعد جواب؛ بین بلوک‌ها یک خط شامل --- بگذارید. خالی = متن پیش‌فرض ۴ زبانه)<textarea id="setFaq" rows="10" dir="auto"></textarea></label>
-                    <h4>روش‌های برداشت (خاموش/روشن)</h4>
-                    <label class="chk"><input id="setOnGift" type="checkbox"> 🎁 برداشت گیفت</label>
-                    <label class="chk"><input id="setOnBalance" type="checkbox"> ⭐ برداشت استارز (موجودی)</label>
-                    <label class="chk"><input id="setOnCrypto" type="checkbox"> 💎 برداشت کریپتو (USDT؛ پرداخت دستی)</label>
-                    <label>نرخ تبدیل: هر ⭐ چند دلار (مثلاً 0.01)<input id="setCryptoRate" type="number" step="0.001" min="0.0001" max="1" dir="ltr"></label>
-                    <label>حداقل برداشت کریپتو (دلار)<input id="setCryptoMin" type="number" step="0.5" min="0" dir="ltr"></label>
-                    <label class="chk"><input id="setTadsTest" type="checkbox"> حالت تست TADS (تبلیغ نمونه، بدون درآمد واقعی؛ برای راه‌اندازی اولیه)</label>
-                    <label class="chk"><input id="setTadsDebug" type="checkbox"> نمایش پیام خطای تبلیغ TADS داخل مینی‌اپ (فقط برای تست؛ بعد از راه‌اندازی خاموش کنید)</label>
-                    <label>آدرس Webhook برای TADS (محرمانه؛ در فرم ویجت، فیلد Webhook URL با روش POST بگذارید)<input id="setTadsHook" type="text" dir="ltr" readonly><button type="button" class="btn small primary" id="copyTadsHook">📋 کپی آدرس Webhook</button></label>
-                    <button class="btn primary" type="submit">ذخیره تنظیمات</button>
-                </form>
-                <p class="muted" id="adsHint"></p>
+                        <button class="btn primary" type="submit">ذخیره</button>
+                    </form>
+                </div>
             </section>
+
 
             <section id="tab-wheel" class="tab">
                 <h2>🎡 گردونه شانس</h2>

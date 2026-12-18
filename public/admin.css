@@ -66,7 +66,7 @@ tr:last-child td { border-bottom: 0; } tbody tr.click { cursor: pointer; } tbody
 .mini { max-height: 280px; overflow: auto; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 10px 18px; border-radius: 12px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 100; }
 .toast.show { opacity: 1; } .toast.bad { border-color: var(--red); color: var(--red); } .toast.good { border-color: var(--green); color: var(--green); }
-@media (max-width: 640px) { .top { padding: 8px 10px; } main { padding: 10px; } }
+@media (max-width: 640px) { .top { padding: 8px 10px; position: static; } main { padding: 10px; } .tabs { flex: 1 1 100%; order: 3; gap: 4px; } .tabs button { padding: 6px 9px; font-size: 13px; } .top-actions { margin-inline-start: auto; } }
 
 .sec-head { display: flex; justify-content: space-between; align-items: center; margin-top: 22px; } .sec-head h2 { margin: 0 0 10px; }
 .form-grid { display: grid; gap: 12px; } .form-grid label, .task-form label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
@@ -82,26 +82,10 @@ tr:last-child td { border-bottom: 0; } tbody tr.click { cursor: pointer; } tbody
 label.inline { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .lot-form { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); } .lot-form .btn, .lot-form p { grid-column: 1 / -1; }
 a.btn { text-decoration: none; display: inline-block; }
+.form-grid label.chk { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 13px; } .form-grid h4 { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line); } .form-grid h4:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 
-/* phones: header = brand row + one scrollable row of tabs; tables become one card per row */
-@media (max-width: 700px) {
-  .top { gap: 8px; }
-  .brand { order: 1; } .top-actions { order: 2; margin-inline-start: auto; }
-  .tabs { order: 3; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; scrollbar-width: none; }
-  .tabs::-webkit-scrollbar { display: none; }
-  .tabs button { flex: 0 0 auto; white-space: nowrap; padding: 7px 10px; font-size: 13px; }
-  .tbl-wrap { border: 0; background: transparent; overflow: visible; }
-  table, thead, tbody, tr, td { display: block; min-width: 0; width: 100%; }
-  thead { display: none; }
-  tbody tr { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 6px 12px; margin-bottom: 10px; }
-  td { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; white-space: normal; border-bottom: 1px dashed var(--line); padding: 8px 0; text-align: end; }
-  tr td:last-child { border-bottom: 0; }
-  td::before { content: attr(data-label); color: var(--muted); font-size: 12px; text-align: start; }
-  td:not([data-label])::before, td[data-label=""]::before { display: none; }
-  .url-cell { max-width: 60vw; }
-  td { overflow-wrap: anywhere; word-break: break-word; }
-  td > * { min-width: 0; max-width: 100%; }
-  td:last-child .btn.bad { margin-inline-start: auto; }
-  .tab, main { max-width: 100%; overflow-x: hidden; }
-  .filters input[type=search] { min-width: 0; }
-}
+.subnav { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; }
+.subnav button { background: var(--panel); border: 1px solid var(--line); color: var(--muted); border-radius: 99px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+.subnav button.on { background: var(--panel2); color: var(--text); border-color: #8b7cf6; }
+.subpane { display: none; } .subpane.active { display: block; }
+.sp-t { margin: 0; font-size: 16px; }
