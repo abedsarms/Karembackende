@@ -87,6 +87,15 @@
                     <label>لینک تبلیغ گردونه شانس (بعد از چرخش)<input id="setSpinAd" type="url" dir="ltr" placeholder="https://…"></label>
                     <label>لینک «ارسال استارز» در تب برداشت‌ها (پیش‌فرض: پروفایل کاربر). می‌توانید {profile} {uid} {username} بگذارید<input id="setPayStars" type="text" dir="ltr" placeholder="{profile}"></label>
                     <label>لینک «خرید/ارسال گیفت» در تب برداشت‌ها (پیش‌فرض: پروفایل کاربر)<input id="setPayGift" type="text" dir="ltr" placeholder="{profile}"></label>
+                    <h4>📺 تبلیغ ویدیویی Adsgram (پاداش‌دار)</h4>
+                    <label class="chk"><input id="setAdsgOn" type="checkbox"> فعال (نمایش کارت «تماشای تبلیغ» در صفحه‌ی اصلی)</label>
+                    <label>Block ID بلوک Reward (در پنل Adsgram، مثلاً 66231)<input id="setAdsgId" type="text" dir="ltr" placeholder="66231"></label>
+                    <label>نوع پاداش<select id="setAdsgType"><option value="coins">🪙 سکه</option><option value="stars">⭐ استارز</option></select></label>
+                    <label>مقدار پاداش هر تبلیغ (اگر سکه: تعداد سکه، اگر استارز: مقدار ⭐ مثل 0.02)<input id="setAdsgReward" type="number" step="0.001" min="0" dir="ltr"></label>
+                    <label>حداقل فاصله بین دو تبلیغ برای هر کاربر (ثانیه)<input id="setAdsgCooldown" type="number" min="0" max="86400" dir="ltr"></label>
+                    <label>سقف تعداد تبلیغ در ۲۴ ساعت برای هر کاربر<input id="setAdsgDaily" type="number" min="0" max="1000" dir="ltr"></label>
+                    <label>حداقل زمان تماشا قبل از پرداخت پاداش (ثانیه؛ ضد تقلب)<input id="setAdsgMin" type="number" min="0" max="120" dir="ltr"></label>
+                    <label class="chk"><input id="setAdsgDebug" type="checkbox"> حالت عیب‌یابی (در خطا دلیل را به کاربر نشان می‌دهد؛ بعد از راه‌اندازی خاموش کنید)</label>
                     <label>شناسه‌ی ویجت TADS (برای نمایش تبلیغ حامی در صفحه‌ی اصلی؛ خالی = خاموش)<input id="setTadsId" type="text" inputmode="numeric" dir="ltr" placeholder="13628"></label>
                     <label>پاداش هر کلیک تایید‌شده‌ی TADS (🪙 سکه؛ ۰ = بدون پاداش)<input id="setTadsCoins" type="number" min="0" max="1000" dir="ltr"></label>
                     <label>حداقل فاصله بین دو پاداش TADS برای یک کاربر (ثانیه)<input id="setTadsCooldown" type="number" min="0" max="86400" dir="ltr"></label>

@@ -902,6 +902,9 @@ body.loading .container, body.loading .bottom-nav { visibility: hidden; }
 .rare-note { font-size: 10px; opacity: .55; margin-top: 2px; }
 
 /* sponsored (TADS) block + terms link */
+.adsg-box { margin-top: 12px; padding: 12px; border: 1px solid rgba(34, 211, 238, .3); }
+.adsg-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.adsg-box .hint { margin: 6px 0 0; text-align: center; }
 .tads-box { margin-top: 12px; padding: 12px; }
 .tads-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; font-size: 13px; }
 .tads-head .small { font-size: 11px; opacity: .75; }

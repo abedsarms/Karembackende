@@ -127,7 +127,7 @@
   // ───────── state ─────────
   function applyState(s) {
     S = s; offset = s.now - Date.now();
-    syncCards(); setupTads();
+    syncCards(); setupTads(); renderAdsg();
     const wsig = JSON.stringify(s.config.wheel); if (wsig !== wheelSig) { wheelSig = wsig; drawWheel(); wheelDrawn = true; }
     renderAll();
   }
@@ -341,6 +341,34 @@
       const r = await api('/api/daily', {});
       applyState(r.state); $('dailyStatus').className = 'channel-status-msg ok'; $('dailyStatus').textContent = tr('dailyClaimed', { n: fmt(r.reward) }); haptic('success');
     } catch (e) { $('dailyStatus').className = 'channel-status-msg err'; $('dailyStatus').textContent = errText(e); if (S) refreshState(); }
+  }
+  // ───────── Adsgram rewarded ad (server hands out a one-time token, pays after the ad finished) ─────────
+  let adsgSdk = null; let adsgBusy = false;
+  const adsgLoad = () => adsgSdk || (adsgSdk = new Promise((res, rej) => { if (window.Adsgram) return res(); const s = document.createElement('script'); s.src = 'https://sad.adsgram.ai/js/sad.min.js'; s.onload = res; s.onerror = () => { adsgSdk = null; rej(new Error('load')); }; document.head.append(s); }));
+  function renderAdsg() {
+    const cfg = S && S.adsg; const box = $('adsgBox'); if (!box) return;
+    if (!cfg) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    $('adsgReward').textContent = cfg.rtype === 'coins' ? '🪙 ' + cfg.reward : '⭐ ' + fmt(cfg.reward);
+    const left = cfg.nextAt - srvNow(); const b = $('adsgBtn');
+    $('adsgInfo').textContent = tr('adsgLeft', { n: cfg.left, d: cfg.daily });
+    if (adsgBusy) return;
+    if (cfg.left <= 0) { b.disabled = true; b.textContent = tr('adsgDone'); }
+    else if (left > 0) { b.disabled = true; b.textContent = tr('dailyIn', { t: hms(left) }); }
+    else { b.disabled = false; b.textContent = tr('adsgBtn'); }
+  }
+  async function watchAdsg() {
+    const cfg = S && S.adsg; if (!cfg || adsgBusy) return; adsgBusy = true; const b = $('adsgBtn'); const st = $('adsgStatus'); b.disabled = true; st.className = 'channel-status-msg'; st.textContent = '';
+    const say = (m, cls) => { st.className = 'channel-status-msg ' + (cls || ''); st.textContent = m; };
+    try {
+      const { token } = await api('/api/adsgram/start', {});
+      await adsgLoad();
+      const ctrl = window.Adsgram.init({ blockId: String(cfg.id), debug: !!cfg.debug });
+      let res; try { res = await ctrl.show(); } catch (r) { say(tr('adsgFail') + (cfg.debug && r ? ' [' + (r.description || r.state || JSON.stringify(r)) + ']' : ''), 'err'); return; }
+      if (res && res.done === false) { say(tr('adsgFail'), 'err'); return; }
+      const r = await api('/api/adsgram/claim', { token });
+      applyState(r.state); haptic('success'); say(tr('adsgGot', { n: r.rtype === 'coins' ? r.reward + ' 🪙' : fmt(r.reward) + ' ⭐' }), 'ok');
+    } catch (e) { say(e && e.code ? errText(e) : tr('adsgFail'), 'err'); if (S) refreshState(); } finally { adsgBusy = false; renderAdsg(); }
   }
   function refreshDaily() {
     const b = $('dailyBtn'); const left = S.daily.nextAt - srvNow();
@@ -687,6 +715,7 @@
   function tick() {
     if (!S) return;
     refreshDaily();
+    if (S.adsg) renderAdsg();
     renderLeagueTimer();
     if (S.spin.pending) renderWheelState();
     tickLot();
@@ -708,7 +737,7 @@
     $('settingsModal').addEventListener('click', (e) => { if (e.target === $('settingsModal')) toggleModal(false); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { toggleModal(false); closeLotModal(); } });
     $('langSelect').addEventListener('change', (e) => applyLang(e.target.value));
-    $('dailyBtn').addEventListener('click', claimDaily);
+    $('dailyBtn').addEventListener('click', claimDaily); $('adsgBtn').addEventListener('click', watchAdsg);
     $('captchaBtn').addEventListener('click', submitCaptcha);
     $('captchaInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitCaptcha(); });
     $('copyBtn').addEventListener('click', copyRef);
