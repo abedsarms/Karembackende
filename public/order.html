@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>CAReM — Order progress</title>
+<link rel="stylesheet" href="/order.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="brand">CAReM</div>
+  <section class="card" id="card" hidden>
+    <div class="label" id="lblChannel">کانال / Channel</div>
+    <h1 id="channel" dir="ltr"></h1>
+    <div class="big"><span id="done">0</span><small> / <span id="target">0</span></small></div>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+    <div class="row"><span id="pct">0%</span><span id="left"></span></div>
+    <div class="status" id="status"></div>
+    <p class="hint">تعداد عضو واردشده از طریق CAReM / Members delivered through CAReM<br><span id="upd"></span></p>
+  </section>
+  <section class="card" id="err" hidden><p>لینک نامعتبر است یا لغو شده است.<br>This link is invalid or was revoked.</p></section>
+</main>
+<script src="/order.js"></script>
+</body>
+</html>
