@@ -328,7 +328,7 @@
     const bar = el('div', 'sp-bar'); const fill = el('div', 'sp-fill'); fill.style.width = Math.max(0, pos(Math.max(1, done))) + '%'; bar.append(fill); box.append(bar);
     const days = new Set([...(d.marks || []), n, cur]);
     [...days].sort((a, b) => a - b).forEach((day) => {
-      const m = el('div', 'sp-m' + (day <= done ? ' on' : '') + (day === cur ? ' now' : ''), day === n ? '🎁' : String(day)); m.style.left = pos(day) + '%';
+      const m = el('div', 'sp-m' + (day <= done ? ' on' : '') + (day === cur ? ' now' : ''), day === cur ? '🔥' : day === n ? '🎁' : String(day)); m.style.left = pos(day) + '%';
       m.append(el('b', '', '+' + fmt(d.days[day - 1]))); box.append(m);
     });
     const f = el('div', 'sp-fire', '🔥'); f.style.left = pos(Math.max(1, done)) + '%'; if (done >= 1) box.append(f);
