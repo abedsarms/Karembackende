@@ -178,7 +178,7 @@
       const msg = el('div', 'channel-status-msg'); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
       card.append(head, play, claim, guide, msg);
       wrap.append(limit, card);
-      $(t.type === 'ad' ? 'home-sec-ads' : 'home-sec-sub').append(wrap);
+      if (t.type === 'ad') $('home-sec-ads').insertBefore(wrap, $('adsgBox')); else $('home-sec-sub').append(wrap); // the Adsgram / sponsored boxes stay at the end of the Ads section
       play.addEventListener('click', () => startTask(key));
       claim.addEventListener('click', () => claimTask(key));
       cards[key] = { wrap, limit, name, badge, card, play, claim, guide, msg, type: t.type, n: Number(key.replace(/\D/g, '')) };
