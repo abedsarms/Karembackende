@@ -941,3 +941,6 @@ body.loading .container, body.loading .bottom-nav { visibility: hidden; }
 .card-daily .channel-status-msg { margin-top: 4px; min-height: 0; }
 .card-daily .channel-status-msg:empty { display: none; }
 .card-daily #dailyRewardBadge, .card-daily .streak-line { display: none !important; }
+.order-intro { white-space: pre-line; margin: 0 0 10px; line-height: 1.8; }
+.order-prices { display: grid; gap: 6px; margin-bottom: 10px; }
+.order-price { padding: 8px 10px; border-radius: 10px; background: rgba(167, 139, 250, .12); border: 1px solid rgba(167, 139, 250, .3); font-weight: 600; }

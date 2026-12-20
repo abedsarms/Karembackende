@@ -138,7 +138,7 @@
     if (!$('coinBadgeIco').firstChild && window.LotteryArt) { $('coinBadgeIco').append(LotteryArt.coin(18)); $('lotCoinIco').append(LotteryArt.coin(20)); }
     $('walletBalance').textContent = fmt(S.balance) + ' ⭐';
     $('dailyRewardBadge').textContent = '⭐ ' + fmt(S.daily.reward + (S.daily.bonus || 0));
-    renderStreak();
+    renderStreak(); { const o = S.config.order; $('orderRow').classList.toggle('hidden', !o); }
     { const d = S.daily; $('streakLine').textContent = d.streakOn === false ? '' : d.streak ? tr('streakLine', { n: d.streak, b: fmt(d.bonus || 0) }) : tr('streakStart');
       $('notifRow').classList.toggle('hidden', !S.config.notifAvail); $('notifChk').checked = !S.notifOff; }
     $('refDesc').innerHTML = rich(tr('refDesc', { n: S.config.refAdsNeeded, b: fmt(S.config.refBonus), p: S.config.refPct }));
@@ -294,6 +294,15 @@
     openLotModal(tr('helpBtn'), nodes);
   }
   if ($('notifChk')) $('notifChk').addEventListener('change', async (e) => { try { applyState((await api('/api/notif', { off: !e.target.checked })).state); } catch { /* ignore */ } });
+  function openOrder() {
+    const o = S.config.order || null; if (!o) return; const nodes = [];
+    if (o.intro) nodes.push(el('p', 'order-intro', o.intro));
+    if (o.prices.length) { const ul = el('div', 'order-prices'); o.prices.forEach((p) => ul.append(el('div', 'order-price', p))); nodes.push(ul); }
+    nodes.push(el('p', 'hint', tr('orderNote')));
+    if (o.url) { const b = el('button', 'btn-orange faq-support', tr('orderContact')); b.type = 'button'; b.addEventListener('click', () => openUrl(o.url)); nodes.push(b); }
+    openLotModal(tr('orderBtn'), nodes);
+  }
+  if ($('orderBtn')) $('orderBtn').addEventListener('click', () => { toggleModal(false); openOrder(); });
   if ($('helpBtn')) $('helpBtn').addEventListener('click', () => { toggleModal(false); openHelp(); });
   const termsLink = $('termsLink');
   if (termsLink) termsLink.addEventListener('click', (e) => { if (tg && tg.openLink) { e.preventDefault(); tg.openLink(location.origin + '/terms.html'); } });

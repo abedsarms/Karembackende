@@ -89,3 +89,4 @@ a.btn { text-decoration: none; display: inline-block; }
 .subnav button.on { background: var(--panel2); color: var(--text); border-color: #8b7cf6; }
 .subpane { display: none; } .subpane.active { display: block; }
 .sp-t { margin: 0; font-size: 16px; }
+#subsSummary { white-space: pre-line; line-height: 1.9; }

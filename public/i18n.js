@@ -257,3 +257,7 @@ Object.assign(window.I18N.en, {e_TASK_FULL: '❌ This channel order is complete.
 Object.assign(window.I18N.fa, {e_TASK_FULL: '❌ سفارش این کانال تکمیل شده است.'});
 Object.assign(window.I18N.ar, {e_TASK_FULL: '❌ اكتمل طلب هذه القناة.'});
 Object.assign(window.I18N.ru, {e_TASK_FULL: '❌ Заказ на этот канал выполнен.'});
+Object.assign(window.I18N.en, {orderBtn: '📣 Order advertising', orderContact: '📩 Contact us to order', orderNote: 'Prices are an estimate. Tell us your channel or bot link and the number of members you want.'});
+Object.assign(window.I18N.fa, {orderBtn: '📣 سفارش تبلیغ', orderContact: '📩 ارتباط برای سفارش', orderNote: 'قیمت\u200cها تقریبی است. لینک کانال یا ربات و تعداد عضو مورد نظر را به ما بگویید.'});
+Object.assign(window.I18N.ar, {orderBtn: '📣 اطلب إعلاناً', orderContact: '📩 تواصل معنا للطلب', orderNote: 'الأسعار تقريبية. أخبرنا برابط قناتك أو بوتك وعدد الأعضاء المطلوب.'});
+Object.assign(window.I18N.ru, {orderBtn: '📣 Заказать рекламу', orderContact: '📩 Связаться для заказа', orderNote: 'Цены ориентировочные. Напишите ссылку на канал или бота и нужное число подписчиков.'});
