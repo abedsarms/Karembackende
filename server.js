@@ -126,7 +126,7 @@ const STREAK = { on: true, bonuses: [0, 10, 20, 30, 40, 50, 70], marks: [1, 3, 5
 const streakBonus = (day) => (STREAK.on && day >= 1 ? STREAK.bonuses[Math.min(day, STREAK.bonuses.length) - 1] || 0 : 0);
 const cleanMarks = (m, n) => [...new Set((Array.isArray(m) ? m : []).map(Number).filter((x) => Number.isSafeInteger(x) && x >= 1 && x <= n))].sort((a, b) => a - b).slice(0, 8);
 const NSTAT = { daily: 0, risk: 0, adRest: 0, newSub: 0, blocked: 0 };
-const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}', orderUrl: '', orderIntro: '', orderPrices: '', rateToman: 267000, rateTon: 0, rateStar: 0.01, supportUrl: '', payEtaH: 48, faq: [] }; // overridden by DB
+const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}', orderUrl: '', orderIntro: '', orderPrices: '', orderUnit: 0, orderMin: 100, supportUrl: '', payEtaH: 48, faq: [] }; // overridden by DB
 const EARN_KINDS = ['ad', 'sub', 'daily', 'ref_bonus', 'ref_commission', 'captcha'];
 const COMMISSION_KINDS = ['ad', 'sub', 'daily'];
 
@@ -173,6 +173,11 @@ CREATE TABLE IF NOT EXISTS withdrawals(
   type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', note TEXT,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS wd_user ON withdrawals(user_id);
+CREATE TABLE IF NOT EXISTS ad_orders(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, link TEXT NOT NULL, qty INTEGER NOT NULL,
+  price REAL NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new', admin_note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ado_user ON ad_orders(user_id);
 CREATE TABLE IF NOT EXISTS tasks(key TEXT PRIMARY KEY, type TEXT NOT NULL, reward INTEGER NOT NULL, url TEXT NOT NULL DEFAULT '', channel TEXT NOT NULL DEFAULT '',
   click INTEGER NOT NULL DEFAULT 0, postback INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -215,6 +220,9 @@ addColumn('tasks', 'order_price', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('tasks', 'order_paid', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('tasks', 'order_owner', "TEXT NOT NULL DEFAULT ''");
 addColumn('tasks', 'order_token', "TEXT NOT NULL DEFAULT ''");
+addColumn('tasks', 'order_stay', 'INTEGER NOT NULL DEFAULT 0'); // minimum days members must stay
+addColumn('tasks', 'order_done_at', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('tasks', 'order_final', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('task_limits', 'paid', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('task_limits', 'paid_coins', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('sessions', 'ptype', "TEXT NOT NULL DEFAULT 'stars'");
@@ -308,7 +316,7 @@ function loadTasks() {
   }
   for (const k of Object.keys(TASKS)) delete TASKS[k];
   for (const r of q('SELECT * FROM tasks ORDER BY type, sort, key').all()) {
-    TASKS[r.key] = { type: r.type, reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', url: r.url, channel: r.channel, click: !!r.click, postback: !!r.postback, enabled: !!r.enabled, maxCount: r.max_count || 0, windowH: r.window_h || 0, orderTarget: r.order_target || 0, orderPrice: r.order_price || 0, orderPaid: r.order_paid || 0, orderOwner: r.order_owner || '', orderToken: r.order_token || '' };
+    TASKS[r.key] = { type: r.type, reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', url: r.url, channel: r.channel, click: !!r.click, postback: !!r.postback, enabled: !!r.enabled, maxCount: r.max_count || 0, windowH: r.window_h || 0, orderTarget: r.order_target || 0, orderPrice: r.order_price || 0, orderPaid: r.order_paid || 0, orderOwner: r.order_owner || '', orderToken: r.order_token || '', orderStay: r.order_stay || 0, orderDoneAt: r.order_done_at || 0, orderFinal: !!r.order_final };
   }
   const st = Object.fromEntries(q('SELECT key, value FROM settings').all().map((r) => [r.key, r.value]));
   if (st.spinAdUrl !== undefined) SETTINGS.spinAdUrl = st.spinAdUrl;
@@ -320,12 +328,14 @@ function loadTasks() {
   if (st.orderUrl !== undefined && /^https:\/\/t\.me\//i.test(st.orderUrl)) SETTINGS.orderUrl = st.orderUrl;
   if (st.orderIntro !== undefined) SETTINGS.orderIntro = String(st.orderIntro).slice(0, 600);
   if (st.orderPrices !== undefined) SETTINGS.orderPrices = String(st.orderPrices).slice(0, 1200);
-  for (const k of ['rateToman', 'rateTon', 'rateStar']) if (st[k] !== undefined && Number.isFinite(+st[k]) && +st[k] >= 0) SETTINGS[k] = +st[k];
+  if (st.orderUnit !== undefined && Number.isFinite(+st.orderUnit) && +st.orderUnit >= 0) SETTINGS.orderUnit = +st.orderUnit;
+  if (st.orderMin !== undefined && Number.isSafeInteger(+st.orderMin) && +st.orderMin >= 1) SETTINGS.orderMin = +st.orderMin;
   if (st.supportUrl !== undefined && /^https:\/\/t\.me\//i.test(st.supportUrl)) SETTINGS.supportUrl = st.supportUrl;
   if (st.payEtaH !== undefined && Number.isSafeInteger(+st.payEtaH) && +st.payEtaH >= 0) SETTINGS.payEtaH = +st.payEtaH;
   if (st.faq) { try { SETTINGS.faq = sanitizeFaq(JSON.parse(st.faq)); } catch { /* keep */ } }
   if (st.payUrlStars) SETTINGS.payUrlStars = st.payUrlStars;
   if (st.payUrlGift) SETTINGS.payUrlGift = st.payUrlGift;
+  if (st.subRecheckMin !== undefined && Number.isSafeInteger(+st.subRecheckMin) && +st.subRecheckMin >= 5 && +st.subRecheckMin <= 1440) RULES.subRecheckSec = +st.subRecheckMin * 60;
   if (st.perTaskLimit !== undefined && Number.isSafeInteger(+st.perTaskLimit) && +st.perTaskLimit > 0) RULES.perTaskLimit = +st.perTaskLimit;
   if (st.windowH !== undefined && Number.isSafeInteger(+st.windowH) && +st.windowH > 0) RULES.windowMs = +st.windowH * H;
   if (st.spinEarn !== undefined && Number.isSafeInteger(+st.spinEarn) && +st.spinEarn >= 1) RULES.spinEarn = +st.spinEarn;
@@ -481,7 +491,7 @@ function checkTaskOpen(uid, key, def, t) {
   if (!taskAvailable(def)) fail(503, 'NOT_CONFIGURED');
   const lim = normLimit(limitRow(uid, key, t), def, t);
   if (def.type === 'sub' && lim.done) fail(409, 'ALREADY_DONE');
-  if (def.type === 'sub' && def.orderTarget > 0 && orderDone(key) >= def.orderTarget) fail(409, 'TASK_FULL');
+  if (def.type === 'sub' && def.orderTarget > 0 && orderProgress(key, def) >= def.orderTarget) fail(409, 'TASK_FULL');
   if (def.type === 'ad' && lim.count >= limitOf(def)) fail(429, 'LIMIT', { resetAt: lim.reset_at });
   return lim;
 }
@@ -513,7 +523,7 @@ function buildState(uid) {
     tasks[key] = {
       type: def.type, reward: def.reward, rewardType: def.rewardType || 'stars', click: !!def.click, available: taskAvailable(def),
       count: lim.count, max: def.type === 'ad' ? limitOf(def) : 1,
-      resetAt: def.type === 'ad' ? lim.reset_at : 0, done: !!lim.done,
+      resetAt: def.type === 'ad' ? lim.reset_at : 0, done: !!lim.done, stay: def.type === 'sub' ? def.orderStay || 0 : 0,
     };
   }
   const refs = q('SELECT COUNT(*) c, COALESCE(SUM(ref_rewarded),0) a FROM users WHERE referrer_id=?').get(uid);
@@ -547,7 +557,7 @@ function buildState(uid) {
     captchaRequired: u.claims_since_captcha >= RULES.captchaEvery,
     config: {
       waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq },
-      order: SETTINGS.orderIntro || SETTINGS.orderPrices ? { intro: SETTINGS.orderIntro, prices: SETTINGS.orderPrices.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 12), url: SETTINGS.orderUrl || SETTINGS.supportUrl } : null, notifAvail: NOTIF.on, minWithdraw: RULES.minWithdraw, payout: { gift: PAYOUT.on.gift, balance: PAYOUT.on.balance, crypto: PAYOUT.on.crypto, rate: PAYOUT.rate, minUsd: PAYOUT.minUsd, nets: Object.keys(CRYPTO_NETS) }, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
+      order: SETTINGS.orderIntro || SETTINGS.orderPrices || SETTINGS.orderUnit > 0 ? { unit: SETTINGS.orderUnit, min: SETTINGS.orderMin, intro: SETTINGS.orderIntro, prices: SETTINGS.orderPrices.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 12), url: SETTINGS.orderUrl || SETTINGS.supportUrl } : null, notifAvail: NOTIF.on, minWithdraw: RULES.minWithdraw, payout: { gift: PAYOUT.on.gift, balance: PAYOUT.on.balance, crypto: PAYOUT.on.crypto, rate: PAYOUT.rate, minUsd: PAYOUT.minUsd, nets: Object.keys(CRYPTO_NETS) }, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
       captchaReward: RULES.captchaReward, spinWaitSec: RULES.spinWaitSec, refAdsNeeded: RULES.refAdsNeeded, refBonus: RULES.refBonus, refPct: RULES.refPct,
       prizes: RULES.leaguePrizes, dev: cfg.devMode,
     },
@@ -1021,6 +1031,44 @@ async function notifyAdminWithdrawal(adminId, w) {
   catch { notify(adminId, text); } // e.g. the link type is refused in a button → plain message
 }
 
+// ───────── ad orders (users order promotion for their channel/group) ─────────
+const AD_STATUS = ['new', 'contacted', 'paid', 'running', 'done', 'rejected'];
+const AD_OPEN = ['new', 'contacted', 'paid', 'running'];
+const AD_STATUS_TXT = { contacted: '📩 We contacted you / ما با شما تماس گرفتیم', paid: '💰 Payment received / پرداخت دریافت شد', running: '🚀 Your promotion is running / تبلیغ شما در حال اجراست', done: '✅ Completed / انجام شد', rejected: '❌ Rejected / رد شد' };
+function adOrderLink(v) {
+  const t = String(v || '').trim().replace(/^https?:\/\/(www\.)?(t|telegram)\.me\//i, '').replace(/^@/, '');
+  if (!/^[A-Za-z0-9_+\-]{3,64}$/.test(t)) fail(400, 'BAD_LINK');
+  return /^\+/.test(t) ? 'https://t.me/' + t : '@' + t;
+}
+H_.adOrderCreate = (c) => {
+  if (!(SETTINGS.orderIntro || SETTINGS.orderPrices || SETTINGS.orderUnit > 0)) fail(403, 'ORDER_OFF');
+  const kind = ['channel', 'group'].includes(c.body.kind) ? c.body.kind : fail(400, 'BAD_KIND');
+  const qty = c.body.qty; if (!Number.isSafeInteger(qty) || qty < SETTINGS.orderMin || qty > 1e6) fail(400, 'BAD_QTY');
+  const link = adOrderLink(c.body.link); const note = String(c.body.note || '').trim().slice(0, 300);
+  if (q(`SELECT COUNT(*) c FROM ad_orders WHERE user_id=? AND status IN ('new','contacted','paid','running')`).get(c.user.id).c >= 5) fail(429, 'TOO_MANY_ORDERS');
+  const price = Math.round(qty * SETTINGS.orderUnit * 100) / 100; const t = now();
+  const id = Number(q('INSERT INTO ad_orders(user_id,kind,link,qty,price,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(c.user.id, kind, link, qty, price, note, t, t).lastInsertRowid);
+  const uname = c.user.username ? '@' + c.user.username : (c.user.first_name || String(c.user.id));
+  queueMicrotask(() => cfg.adminIds.forEach((a) => notify(a, `📣 سفارش تبلیغ جدید #${id}\\nکاربر: ${uname} (${c.user.id})\\n${kind === 'group' ? 'گروه' : 'کانال'}: ${link}\\nتعداد: ${qty.toLocaleString('en-US')}${price ? `\\nمبلغ: ${price} USDT` : ''}${note ? `\\nتوضیح: ${note}` : ''}`)));
+  return { ok: true, id, price };
+};
+H_.adOrderList = (c) => ({ items: q('SELECT id,kind,link,qty,price,status,admin_note,created_at FROM ad_orders WHERE user_id=? ORDER BY id DESC LIMIT 20').all(c.user.id) });
+H_.adminAdOrders = (c) => {
+  const st = c.query.get('status') || 'open';
+  const where = st === 'all' ? '' : st === 'open' ? `WHERE o.status IN ('new','contacted','paid','running')` : AD_STATUS.includes(st) ? `WHERE o.status='${st}'` : '';
+  const items = q(`SELECT o.*, u.username, u.first_name FROM ad_orders o JOIN users u ON u.id=o.user_id ${where} ORDER BY o.id DESC LIMIT 200`).all();
+  return { items, newCount: q("SELECT COUNT(*) c FROM ad_orders WHERE status='new'").get().c };
+};
+H_.adminAdOrderUpdate = (c) => {
+  const id = +c.params.id; const o = q('SELECT * FROM ad_orders WHERE id=?').get(id); if (!o) fail(404, 'NOT_FOUND');
+  const status = c.body.status !== undefined ? String(c.body.status) : o.status; if (!AD_STATUS.includes(status)) fail(400, 'BAD_ACTION');
+  const adminNote = c.body.adminNote !== undefined ? String(c.body.adminNote).trim().slice(0, 300) : o.admin_note;
+  let price = o.price; if (c.body.price !== undefined) { const n = Number(c.body.price); if (!Number.isFinite(n) || n < 0 || n > 1e7) fail(400, 'BAD_AMOUNT'); price = Math.round(n * 100) / 100; }
+  q('UPDATE ad_orders SET status=?, admin_note=?, price=?, updated_at=? WHERE id=?').run(status, adminNote, price, now(), id);
+  logAdmin('adorder_' + status, String(id), `user ${o.user_id}, ${o.qty} → ${o.link}`.slice(0, 200));
+  if (status !== o.status && AD_STATUS_TXT[status]) notify(o.user_id, `📣 Ad order #${id}: ${AD_STATUS_TXT[status]}${adminNote ? '\\n' + adminNote : ''}`);
+  return { ok: true };
+};
 H_.league = (c) => {
   const t = now(); const ws = weekStart(t);
   const rows = q(`SELECT l.user_id id, SUM(l.amount) s, u.first_name name FROM ledger l JOIN users u ON u.id=l.user_id
@@ -1080,6 +1128,7 @@ H_.adminStats = () => {
     users: q('SELECT COUNT(*) c FROM users').get().c,
     totalBalance: q('SELECT COALESCE(SUM(balance),0) s FROM users').get().s,
     totalDebt: q('SELECT COALESCE(SUM(debt),0) s FROM users').get().s,
+    newAdOrders: q("SELECT COUNT(*) c FROM ad_orders WHERE status='new'").get().c,
     pendingWithdrawals: q("SELECT COUNT(*) c, COALESCE(SUM(amount),0) s FROM withdrawals WHERE status='pending'").get(),
     approvedWithdrawals: q("SELECT COUNT(*) c, COALESCE(SUM(amount),0) s FROM withdrawals WHERE status='approved'").get(),
     new24h: q('SELECT COUNT(*) c FROM users WHERE created_at>?').get(t - day).c,
@@ -1141,18 +1190,35 @@ const isHttps = (u) => typeof u === 'string' && u.length <= 500 && /^https:\/\/[
 const CHANNEL_RE = /^(@[A-Za-z][A-Za-z0-9_]{3,31}|-100\d{5,15})$/;
 /** members delivered so far for a channel order (every paid subscribe claim counts, even if the user leaves later) */
 const orderDone = (key) => q("SELECT (SELECT COUNT(*) FROM ledger WHERE kind='sub' AND ref=?) + (SELECT COUNT(*) FROM coin_ledger WHERE kind='sub' AND ref=?) n").get(key, key).n;
-/** a channel order that reached its target switches itself off and tells the admins */
+/** members of this channel that joined through the app and are still in it (checked by the periodic re-check) */
+const orderKept = (key) => q('SELECT COUNT(*) n FROM task_limits WHERE task=? AND done=1').get(key).n;
+/** order progress: with a minimum stay only members who are still in the channel count; without one every paid claim counts */
+const orderProgress = (key, d) => (d.orderStay > 0 ? orderKept(key) : orderDone(key));
+const DAY = 86400000;
+/** a channel order that reached its target switches itself off and tells the admins; with a minimum stay it reopens if members leave before the stay is over */
 function checkOrder(key) {
-  const d = TASKS[key]; if (!d || d.type !== 'sub' || !d.orderTarget || !d.enabled) return;
-  const done = orderDone(key); if (done < d.orderTarget) return;
-  d.enabled = false; persistTask(key); logAdmin('order_done', key, `${done}/${d.orderTarget} ${d.channel}`);
-  queueMicrotask(() => cfg.adminIds.forEach((a) => notify(a, `✅ سفارش عضو کامل شد: ${d.channel} — ${done}/${d.orderTarget}\nتسک خودکار خاموش شد. درآمد: ${(done * d.orderPrice).toLocaleString('en-US')} تومان`)));
+  const d = TASKS[key]; if (!d || d.type !== 'sub' || !d.orderTarget) return;
+  const prog = orderProgress(key, d);
+  if (d.enabled && prog >= d.orderTarget) {
+    d.enabled = false; if (d.orderStay > 0) { d.orderDoneAt = now(); d.orderFinal = false; }
+    persistTask(key); logAdmin('order_done', key, `${prog}/${d.orderTarget} ${d.channel}`);
+    queueMicrotask(() => cfg.adminIds.forEach((a) => notify(a, `✅ سفارش عضو کامل شد: ${d.channel} — ${prog}/${d.orderTarget}\nتسک خودکار خاموش شد. درآمد: ${(Math.round(Math.min(prog, d.orderTarget) * d.orderPrice * 100) / 100).toLocaleString('en-US')} USDT${d.orderStay > 0 ? `\nبررسی ماندگاری تا ${d.orderStay} روز ادامه دارد.` : ''}`)));
+  } else if (!d.enabled && d.orderStay > 0 && d.orderDoneAt && !d.orderFinal && prog < d.orderTarget) {
+    d.enabled = true; d.orderDoneAt = 0; persistTask(key); logAdmin('order_reopen', key, `${prog}/${d.orderTarget} ${d.channel}`);
+    queueMicrotask(() => cfg.adminIds.forEach((a) => notify(a, `⚠️ ${d.channel}: عضوی کانال را ترک کرد (${prog}/${d.orderTarget}). تسک دوباره باز شد تا تعداد ماندگار کامل شود.`)));
+  }
+}
+/** after the stay period ends the order is final: no more re-checks */
+function finishStay(key) {
+  const d = TASKS[key]; if (!d || d.enabled || !(d.orderStay > 0) || !d.orderDoneAt || d.orderFinal || now() < d.orderDoneAt + d.orderStay * DAY) return;
+  d.orderFinal = true; persistTask(key); const kept = orderKept(key); logAdmin('order_final', key, `${kept}/${d.orderTarget} ${d.channel}`);
+  queueMicrotask(() => cfg.adminIds.forEach((a) => notify(a, `🏁 ماندگاری ${d.channel} (${d.orderStay} روز) کامل شد: ${kept}/${d.orderTarget} عضو هنوز در کانال هستند.`)));
 }
 const persistTask = (key) => {
   const d = TASKS[key];
-  q(`INSERT INTO tasks(key,type,reward,url,channel,click,postback,enabled,sort,updated_at,reward_type,max_count,window_h,order_target,order_price,order_paid,order_owner,order_token) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-     ON CONFLICT(key) DO UPDATE SET order_target=excluded.order_target,order_price=excluded.order_price,order_paid=excluded.order_paid,order_owner=excluded.order_owner,order_token=excluded.order_token,max_count=excluded.max_count,window_h=excluded.window_h,reward=excluded.reward,reward_type=excluded.reward_type,url=excluded.url,channel=excluded.channel,click=excluded.click,postback=excluded.postback,enabled=excluded.enabled,updated_at=excluded.updated_at`)
-    .run(key, d.type, d.reward, d.url, d.channel, d.click ? 1 : 0, d.postback ? 1 : 0, d.enabled ? 1 : 0, Number(key.replace(/\D/g, '')) || 0, now(), d.rewardType === 'coins' ? 'coins' : 'stars', d.maxCount || 0, d.windowH || 0, d.orderTarget || 0, d.orderPrice || 0, d.orderPaid || 0, d.orderOwner || '', d.orderToken || '');
+  q(`INSERT INTO tasks(key,type,reward,url,channel,click,postback,enabled,sort,updated_at,reward_type,max_count,window_h,order_target,order_price,order_paid,order_owner,order_token,order_stay,order_done_at,order_final) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(key) DO UPDATE SET order_target=excluded.order_target,order_price=excluded.order_price,order_paid=excluded.order_paid,order_owner=excluded.order_owner,order_token=excluded.order_token,order_stay=excluded.order_stay,order_done_at=excluded.order_done_at,order_final=excluded.order_final,max_count=excluded.max_count,window_h=excluded.window_h,reward=excluded.reward,reward_type=excluded.reward_type,url=excluded.url,channel=excluded.channel,click=excluded.click,postback=excluded.postback,enabled=excluded.enabled,updated_at=excluded.updated_at`)
+    .run(key, d.type, d.reward, d.url, d.channel, d.click ? 1 : 0, d.postback ? 1 : 0, d.enabled ? 1 : 0, Number(key.replace(/\D/g, '')) || 0, now(), d.rewardType === 'coins' ? 'coins' : 'stars', d.maxCount || 0, d.windowH || 0, d.orderTarget || 0, d.orderPrice || 0, d.orderPaid || 0, d.orderOwner || '', d.orderToken || '', d.orderStay || 0, d.orderDoneAt || 0, d.orderFinal ? 1 : 0);
 };
 function tadsHookUrl(req) {
   if (!TADS.secret) { TADS.secret = crypto.randomBytes(16).toString('hex'); saveSetting('tadsSecret', TADS.secret); }
@@ -1163,8 +1229,8 @@ function tadsHookUrl(req) {
 H_.orderPublic = (c) => {
   const ent = Object.entries(TASKS).find(([, d]) => d.type === 'sub' && d.orderToken && safeEq(d.orderToken, c.params.token));
   if (!ent) fail(404, 'NOT_FOUND');
-  const [key, d] = ent; const done = orderDone(key);
-  return { channel: d.channel, target: d.orderTarget, done: Math.min(done, d.orderTarget || done), active: d.enabled && !(d.orderTarget && done >= d.orderTarget), complete: !!d.orderTarget && done >= d.orderTarget, at: now() };
+  const [key, d] = ent; const done = orderProgress(key, d);
+  return { channel: d.channel, target: d.orderTarget, done: Math.min(done, d.orderTarget || done), active: d.enabled && !(d.orderTarget && done >= d.orderTarget), complete: !!d.orderTarget && done >= d.orderTarget, stayDays: d.orderStay || 0, stayEndsAt: d.orderStay > 0 && d.orderDoneAt ? d.orderDoneAt + d.orderStay * DAY : 0, stayFinal: !!d.orderFinal, at: now() };
 };
 H_.adminTasks = (c) => {
   const t = now();
@@ -1175,11 +1241,11 @@ H_.adminTasks = (c) => {
   Object.assign(claims, coinClaims); // coin ads are tracked in coin_ledger (key names never collide with star ads)
   const items = Object.entries(TASKS).map(([key, d]) => ({
     key, ...d, claims: (claims[key] || {}).n || 0, claims24: (claims[key] || {}).n24 || 0, paid: (claims[key] || {}).paid || 0,
-    orderDone: d.type === 'sub' ? orderDone(key) : 0, sessions24: (sess[key] || {}).n || 0, clicks24: (sess[key] || {}).c || 0, subscribed: subs[key] || 0,
+    orderDone: d.type === 'sub' ? orderDone(key) : 0, orderKept: d.type === 'sub' && d.orderStay > 0 ? orderKept(key) : 0, sessions24: (sess[key] || {}).n || 0, clicks24: (sess[key] || {}).c || 0, subscribed: subs[key] || 0,
   }));
   return {
-    items, settings: { spinAdUrl: SETTINGS.spinAdUrl, perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
-      adsg: { ...ADSG }, notif: { ...NOTIF, stat: NSTAT }, streak: { ...STREAK }, orderUrl: SETTINGS.orderUrl, orderIntro: SETTINGS.orderIntro, orderPrices: SETTINGS.orderPrices, rateToman: SETTINGS.rateToman, rateTon: SETTINGS.rateTon, rateStar: SETTINGS.rateStar, supportUrl: SETTINGS.supportUrl, payEtaH: SETTINGS.payEtaH, faq: SETTINGS.faq, tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
+    items, settings: { spinAdUrl: SETTINGS.spinAdUrl, subRecheckMin: Math.round(RULES.subRecheckSec / 60), perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
+      adsg: { ...ADSG }, notif: { ...NOTIF, stat: NSTAT }, streak: { ...STREAK }, orderUrl: SETTINGS.orderUrl, orderIntro: SETTINGS.orderIntro, orderPrices: SETTINGS.orderPrices, orderUnit: SETTINGS.orderUnit, orderMin: SETTINGS.orderMin, supportUrl: SETTINGS.supportUrl, payEtaH: SETTINGS.payEtaH, faq: SETTINGS.faq, tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
     postbackTemplate: cfg.postbackSecret ? `${baseUrl(c.req)}/api/postback?secret=${cfg.postbackSecret}&sid={sid}` : '',
   };
 };
@@ -1195,7 +1261,7 @@ function readTaskFields(b, cur) {
     if (!Number.isSafeInteger(b.reward_m) || b.reward_m < 1 || b.reward_m > (coins ? 10000 : 1e7)) fail(400, 'BAD_AMOUNT'); out.reward = b.reward_m;
   }
   if (b.url !== undefined) { const u = String(b.url).trim(); if (u && !isHttps(u)) fail(400, 'BAD_URL'); out.url = u; }
-  if (b.enabled !== undefined) out.enabled = !!b.enabled;
+  if (b.enabled !== undefined) { out.enabled = !!b.enabled; if (out.enabled) { out.orderDoneAt = 0; out.orderFinal = false; } } // switching a task on by hand restarts its stay window
   if (out.type === 'ad') {
     if (b.maxCount !== undefined) { if (!Number.isSafeInteger(b.maxCount) || b.maxCount < 0 || b.maxCount > 1000) fail(400, 'BAD_AMOUNT'); out.maxCount = b.maxCount; }
     if (b.windowH !== undefined) { if (!Number.isSafeInteger(b.windowH) || b.windowH < 0 || b.windowH > 720) fail(400, 'BAD_AMOUNT'); out.windowH = b.windowH; }
@@ -1203,11 +1269,13 @@ function readTaskFields(b, cur) {
     if (b.postback !== undefined) out.postback = !!b.postback;
     if (out.postback && !cfg.postbackSecret) fail(400, 'NO_POSTBACK_SECRET');
   } else { out.click = false; out.postback = false; }
-  if (out.type === 'sub') { // channel order: target members, price per member (toman), owner note, amount received so far
+  if (out.type === 'sub') { // channel order: target members, price per member (USDT), owner note, amount received so far
     const num = (v, max) => { if (!Number.isSafeInteger(v) || v < 0 || v > max) fail(400, 'BAD_AMOUNT'); return v; };
+    const usdt = (v, max) => { if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > max) fail(400, 'BAD_AMOUNT'); return Math.round(v * 1e4) / 1e4; }; // USDT, 4 decimals
     if (b.orderTarget !== undefined) out.orderTarget = num(b.orderTarget, 1e6);
-    if (b.orderPrice !== undefined) out.orderPrice = num(b.orderPrice, 1e7);
-    if (b.orderPaid !== undefined) out.orderPaid = num(b.orderPaid, 1e11);
+    if (b.orderPrice !== undefined) out.orderPrice = usdt(b.orderPrice, 1000);
+    if (b.orderPaid !== undefined) out.orderPaid = usdt(b.orderPaid, 1e7);
+    if (b.orderStay !== undefined) { out.orderStay = num(b.orderStay, 365); if (!out.orderStay) { out.orderDoneAt = 0; out.orderFinal = false; } }
     if (b.orderOwner !== undefined) out.orderOwner = String(b.orderOwner).trim().slice(0, 80);
     if ((out.orderTarget > 0 && !out.orderToken) || b.orderRegen) out.orderToken = crypto.randomBytes(12).toString('hex'); // private progress link for the channel owner
   }
@@ -1222,7 +1290,7 @@ H_.adminTaskCreate = (c) => tx(() => {
     if (Object.values(TASKS).some((d) => d.type === 'sub' && d.channel.toLowerCase() === channel.toLowerCase())) fail(409, 'DUPLICATE');
     if (!isHttps(String(c.body.url || '').trim())) fail(400, 'BAD_URL');
   }
-  const base = { type, reward: 0, rewardType: 'stars', url: '', channel, click: false, postback: false, enabled: true, maxCount: 0, windowH: 0, orderTarget: 0, orderPrice: 0, orderPaid: 0, orderOwner: '', orderToken: '' };
+  const base = { type, reward: 0, rewardType: 'stars', url: '', channel, click: false, postback: false, enabled: true, maxCount: 0, windowH: 0, orderTarget: 0, orderPrice: 0, orderPaid: 0, orderOwner: '', orderToken: '', orderStay: 0, orderDoneAt: 0, orderFinal: false };
   if (c.body.reward_m === undefined) fail(400, 'BAD_AMOUNT');
   const d = readTaskFields(c.body, base);
   const used = [...Object.keys(TASKS), ...q('SELECT DISTINCT task FROM task_limits WHERE task LIKE ?').all(type + '%').map((r) => r.task)];
@@ -1257,7 +1325,8 @@ H_.adminSettings = (c) => {
   if (c.body.orderUrl !== undefined) { const u = String(c.body.orderUrl).trim(); if (u && !/^https:\/\/t\.me\/[A-Za-z0-9_+\/-]{2,}$/i.test(u)) fail(400, 'BAD_URL'); SETTINGS.orderUrl = u; saveSetting('orderUrl', u); }
   if (c.body.orderIntro !== undefined) { SETTINGS.orderIntro = String(c.body.orderIntro).trim().slice(0, 600); saveSetting('orderIntro', SETTINGS.orderIntro); }
   if (c.body.orderPrices !== undefined) { SETTINGS.orderPrices = String(c.body.orderPrices).trim().slice(0, 1200); saveSetting('orderPrices', SETTINGS.orderPrices); }
-  for (const [k, max] of [['rateToman', 1e8], ['rateTon', 1e6], ['rateStar', 100]]) if (c.body[k] !== undefined) { const n = Number(c.body[k]); if (!Number.isFinite(n) || n < 0 || n > max) fail(400, 'BAD_AMOUNT'); SETTINGS[k] = n; saveSetting(k, String(n)); }
+  if (c.body.orderUnit !== undefined) { const n = Number(c.body.orderUnit); if (!Number.isFinite(n) || n < 0 || n > 1000) fail(400, 'BAD_AMOUNT'); SETTINGS.orderUnit = Math.round(n * 1e4) / 1e4; saveSetting('orderUnit', String(SETTINGS.orderUnit)); }
+  if (c.body.orderMin !== undefined) { const n = Number(c.body.orderMin); if (!Number.isSafeInteger(n) || n < 1 || n > 1e6) fail(400, 'BAD_AMOUNT'); SETTINGS.orderMin = n; saveSetting('orderMin', String(n)); }
   if (c.body.supportUrl !== undefined) { const u = String(c.body.supportUrl).trim(); if (u && !/^https:\/\/t\.me\/[A-Za-z0-9_+\/-]{2,}$/i.test(u)) fail(400, 'BAD_URL'); SETTINGS.supportUrl = u; saveSetting('supportUrl', u); }
   if (c.body.payEtaH !== undefined) { const n = c.body.payEtaH; if (!Number.isSafeInteger(n) || n < 0 || n > 720) fail(400, 'BAD_AMOUNT'); SETTINGS.payEtaH = n; saveSetting('payEtaH', n); }
   if (c.body.faq !== undefined) { if (!Array.isArray(c.body.faq) || c.body.faq.length > 30) fail(400, 'BAD_AMOUNT'); SETTINGS.faq = sanitizeFaq(c.body.faq); saveSetting('faq', JSON.stringify(SETTINGS.faq)); }
@@ -1265,6 +1334,7 @@ H_.adminSettings = (c) => {
     if (c.body[k] === undefined) continue; const u = String(c.body[k]).trim() || '{profile}';
     if (!/^(https:\/\/t\.me\/|tg:\/\/)/i.test(u.replace('{profile}', 'https://t.me/x'))) fail(400, 'BAD_URL'); SETTINGS[k] = u; saveSetting(k, u);
   }
+  if (c.body.subRecheckMin !== undefined) { const n = c.body.subRecheckMin; if (!Number.isSafeInteger(n) || n < 5 || n > 1440) fail(400, 'BAD_AMOUNT'); RULES.subRecheckSec = n * 60; saveSetting('subRecheckMin', n); }
   if (c.body.perTaskLimit !== undefined) { const n = c.body.perTaskLimit; if (!Number.isSafeInteger(n) || n < 1 || n > 1000) fail(400, 'BAD_AMOUNT'); RULES.perTaskLimit = n; saveSetting('perTaskLimit', n); }
   if (c.body.windowH !== undefined) { const n = c.body.windowH; if (!Number.isSafeInteger(n) || n < 1 || n > 720) fail(400, 'BAD_AMOUNT'); RULES.windowMs = n * H; saveSetting('windowH', n); }
   if (c.body.adsgOn !== undefined) { ADSG.on = !!c.body.adsgOn; saveSetting('adsgOn', ADSG.on ? '1' : '0'); }
@@ -1478,6 +1548,10 @@ const ROUTES = [
   ['POST', /^\/api\/spin\/claim$/, H_.spinClaim, 'user'],
   ['GET', /^\/api\/gifts$/, H_.gifts, 'user'],
   ['POST', /^\/api\/withdraw$/, H_.withdraw, 'user'],
+  ['POST', /^\/api\/ad-order$/, H_.adOrderCreate, 'user'],
+  ['GET', /^\/api\/ad-orders$/, H_.adOrderList, 'user'],
+  ['GET', /^\/api\/admin\/ad-orders$/, H_.adminAdOrders, 'admin'],
+  ['POST', /^\/api\/admin\/ad-orders\/(?<id>\d+)$/, H_.adminAdOrderUpdate, 'admin'],
   ['GET', /^\/api\/league$/, H_.league, 'user'],
   ['GET', /^\/api\/postback$/, H_.postback, 'none'],
   ['POST', /^\/api\/tads\/(?<secret>[a-f0-9]+)$/, H_.tadsHook, 'none'],
@@ -1618,7 +1692,9 @@ async function recheckSubs() {
   rechecking = true;
   try {
     for (const [key, def] of Object.entries(TASKS)) {
-      if (def.type !== 'sub' || !def.channel || !def.enabled) continue;
+      if (def.type !== 'sub' || !def.channel) continue;
+      finishStay(key);
+      if (!def.enabled && !(def.orderStay > 0 && def.orderDoneAt && !def.orderFinal)) continue; // closed order: keep checking only during its stay period
       const rows = q('SELECT user_id, paid, paid_coins FROM task_limits WHERE task=? AND done=1 AND last_check<=? ORDER BY last_check ASC LIMIT 100').all(key, now() - RULES.subRecheckSec * 1000);
       for (const r of rows) {
         let member;
@@ -1637,10 +1713,11 @@ async function recheckSubs() {
             } else penalize(r.user_id, amount, key);
             return true;
           });
-          if (done) { log('sub penalty', r.user_id, key, amount); notify(r.user_id, r.paid_coins ? `⚠️ You left the channel, so ${amount} 🪙 was deducted. / کانال را ترک کردید و ${amount} 🪙 کسر شد.` : `⚠️ You left the channel, so ${amount / 1000} ⭐ was deducted. / کانال را ترک کردید و ${amount / 1000} ⭐ کسر شد.`); }
+          if (done) { log('sub penalty', r.user_id, key, amount); notify(r.user_id, (r.paid_coins ? `⚠️ You left the channel, so ${amount} 🪙 was deducted. / کانال را ترک کردید و ${amount} 🪙 کسر شد.` : `⚠️ You left the channel, so ${amount / 1000} ⭐ was deducted. / کانال را ترک کردید و ${amount / 1000} ⭐ کسر شد.`) + (def.orderStay > 0 ? `\n🕒 Please stay at least ${def.orderStay} days. / حداقل ${def.orderStay} روز در کانال بمانید.` : '')); }
         }
         await sleep(60); // stay far below Telegram's rate limits
       }
+      checkOrder(key); // members who left may reopen a closed order that still has a stay period
     }
   } catch (e) { log('recheck error', e.message); }
   finally { rechecking = false; }
@@ -1731,7 +1808,8 @@ server.listen(cfg.port, async () => {
   runLottery(); setInterval(runLottery, 60000).unref(); // closes + draws an ended lottery event
   setInterval(maintenance, H).unref();
   setInterval(runReminders, 60000).unref();
-  setInterval(recheckSubs, Math.max(1, Math.min(300, RULES.subRecheckSec)) * 1000).unref();
+  const recheckLoop = () => { recheckSubs().catch(() => {}).finally(() => setTimeout(recheckLoop, Math.max(1, Math.min(60, RULES.subRecheckSec)) * 1000).unref()); }; // interval follows the admin setting
+  setTimeout(recheckLoop, Math.max(1, Math.min(60, RULES.subRecheckSec)) * 1000).unref();
   if (cfg.botToken) {
     try {
       if (!cfg.botUsername) { const me = await tg('getMe'); if (me.ok) cfg.botUsername = me.result.username; }
