@@ -210,6 +210,11 @@ addColumn('tasks', 'reward_type', "TEXT NOT NULL DEFAULT 'stars'");
 addColumn('ledger', 'hidden', 'INTEGER NOT NULL DEFAULT 0'); // admin "clear" only hides a row from the Activity view; balances/audit trail stay intact
 addColumn('tasks', 'max_count', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('tasks', 'window_h', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('tasks', 'order_target', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('tasks', 'order_price', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('tasks', 'order_paid', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('tasks', 'order_owner', "TEXT NOT NULL DEFAULT ''");
+addColumn('tasks', 'order_token', "TEXT NOT NULL DEFAULT ''");
 addColumn('task_limits', 'paid', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('task_limits', 'paid_coins', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('sessions', 'ptype', "TEXT NOT NULL DEFAULT 'stars'");
@@ -303,7 +308,7 @@ function loadTasks() {
   }
   for (const k of Object.keys(TASKS)) delete TASKS[k];
   for (const r of q('SELECT * FROM tasks ORDER BY type, sort, key').all()) {
-    TASKS[r.key] = { type: r.type, reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', url: r.url, channel: r.channel, click: !!r.click, postback: !!r.postback, enabled: !!r.enabled, maxCount: r.max_count || 0, windowH: r.window_h || 0 };
+    TASKS[r.key] = { type: r.type, reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', url: r.url, channel: r.channel, click: !!r.click, postback: !!r.postback, enabled: !!r.enabled, maxCount: r.max_count || 0, windowH: r.window_h || 0, orderTarget: r.order_target || 0, orderPrice: r.order_price || 0, orderPaid: r.order_paid || 0, orderOwner: r.order_owner || '', orderToken: r.order_token || '' };
   }
   const st = Object.fromEntries(q('SELECT key, value FROM settings').all().map((r) => [r.key, r.value]));
   if (st.spinAdUrl !== undefined) SETTINGS.spinAdUrl = st.spinAdUrl;
@@ -472,6 +477,7 @@ function checkTaskOpen(uid, key, def, t) {
   if (!taskAvailable(def)) fail(503, 'NOT_CONFIGURED');
   const lim = normLimit(limitRow(uid, key, t), def, t);
   if (def.type === 'sub' && lim.done) fail(409, 'ALREADY_DONE');
+  if (def.type === 'sub' && def.orderTarget > 0 && orderDone(key) >= def.orderTarget) fail(409, 'TASK_FULL');
   if (def.type === 'ad' && lim.count >= limitOf(def)) fail(429, 'LIMIT', { resetAt: lim.reset_at });
   return lim;
 }
@@ -805,9 +811,11 @@ H_.taskClaim = async (c) => {
     if (def.rewardType === 'coins') { // in-game coins (ad or subscribe): no ⭐, no league/spin progress, no referral commission
       q('UPDATE users SET coins=coins+? WHERE id=?').run(reward, user.id);
       q('INSERT INTO coin_ledger(user_id,kind,amount,ref,created_at) VALUES(?,?,?,?,?)').run(user.id, def.type === 'sub' ? 'sub' : 'ad', reward, key, t);
+      if (def.type === 'sub') checkOrder(key);
       return { reward, halved, coins: true, state: buildState(user.id) };
     }
     earn(activated, def.type === 'ad' ? 'ad' : 'sub', reward, key);
+    if (def.type === 'sub') checkOrder(key);
     return { reward, halved, state: buildState(user.id) };
   });
 };
@@ -1126,17 +1134,33 @@ H_.adminActivity = (c) => {
 // ───────────────────────── admin: ads & channel tasks ─────────────────────────
 const isHttps = (u) => typeof u === 'string' && u.length <= 500 && /^https:\/\/[^\s]+$/i.test(u);
 const CHANNEL_RE = /^(@[A-Za-z][A-Za-z0-9_]{3,31}|-100\d{5,15})$/;
+/** members delivered so far for a channel order (every paid subscribe claim counts, even if the user leaves later) */
+const orderDone = (key) => q("SELECT (SELECT COUNT(*) FROM ledger WHERE kind='sub' AND ref=?) + (SELECT COUNT(*) FROM coin_ledger WHERE kind='sub' AND ref=?) n").get(key, key).n;
+/** a channel order that reached its target switches itself off and tells the admins */
+function checkOrder(key) {
+  const d = TASKS[key]; if (!d || d.type !== 'sub' || !d.orderTarget || !d.enabled) return;
+  const done = orderDone(key); if (done < d.orderTarget) return;
+  d.enabled = false; persistTask(key); logAdmin('order_done', key, `${done}/${d.orderTarget} ${d.channel}`);
+  queueMicrotask(() => cfg.adminIds.forEach((a) => notify(a, `✅ سفارش عضو کامل شد: ${d.channel} — ${done}/${d.orderTarget}\nتسک خودکار خاموش شد. درآمد: ${(done * d.orderPrice).toLocaleString('en-US')} تومان`)));
+}
 const persistTask = (key) => {
   const d = TASKS[key];
-  q(`INSERT INTO tasks(key,type,reward,url,channel,click,postback,enabled,sort,updated_at,reward_type,max_count,window_h) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-     ON CONFLICT(key) DO UPDATE SET max_count=excluded.max_count,window_h=excluded.window_h,reward=excluded.reward,reward_type=excluded.reward_type,url=excluded.url,channel=excluded.channel,click=excluded.click,postback=excluded.postback,enabled=excluded.enabled,updated_at=excluded.updated_at`)
-    .run(key, d.type, d.reward, d.url, d.channel, d.click ? 1 : 0, d.postback ? 1 : 0, d.enabled ? 1 : 0, Number(key.replace(/\D/g, '')) || 0, now(), d.rewardType === 'coins' ? 'coins' : 'stars', d.maxCount || 0, d.windowH || 0);
+  q(`INSERT INTO tasks(key,type,reward,url,channel,click,postback,enabled,sort,updated_at,reward_type,max_count,window_h,order_target,order_price,order_paid,order_owner,order_token) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(key) DO UPDATE SET order_target=excluded.order_target,order_price=excluded.order_price,order_paid=excluded.order_paid,order_owner=excluded.order_owner,order_token=excluded.order_token,max_count=excluded.max_count,window_h=excluded.window_h,reward=excluded.reward,reward_type=excluded.reward_type,url=excluded.url,channel=excluded.channel,click=excluded.click,postback=excluded.postback,enabled=excluded.enabled,updated_at=excluded.updated_at`)
+    .run(key, d.type, d.reward, d.url, d.channel, d.click ? 1 : 0, d.postback ? 1 : 0, d.enabled ? 1 : 0, Number(key.replace(/\D/g, '')) || 0, now(), d.rewardType === 'coins' ? 'coins' : 'stars', d.maxCount || 0, d.windowH || 0, d.orderTarget || 0, d.orderPrice || 0, d.orderPaid || 0, d.orderOwner || '', d.orderToken || '');
 };
 function tadsHookUrl(req) {
   if (!TADS.secret) { TADS.secret = crypto.randomBytes(16).toString('hex'); saveSetting('tadsSecret', TADS.secret); }
   const base = baseUrl(req).replace(/^http:\/\/(?!localhost|127\.|\[::1\])/, 'https://'); // public hosts are always https (a POST would be lost on an http→https redirect)
   return `${base}/api/tads/${TADS.secret}`;
 }
+/** read-only progress of a channel order, for the channel owner (private link with a random token) */
+H_.orderPublic = (c) => {
+  const ent = Object.entries(TASKS).find(([, d]) => d.type === 'sub' && d.orderToken && safeEq(d.orderToken, c.params.token));
+  if (!ent) fail(404, 'NOT_FOUND');
+  const [key, d] = ent; const done = orderDone(key);
+  return { channel: d.channel, target: d.orderTarget, done: Math.min(done, d.orderTarget || done), active: d.enabled && !(d.orderTarget && done >= d.orderTarget), complete: !!d.orderTarget && done >= d.orderTarget, at: now() };
+};
 H_.adminTasks = (c) => {
   const t = now();
   const claims = Object.fromEntries(q("SELECT ref, COUNT(*) n, COALESCE(SUM(amount),0) paid, COALESCE(SUM(CASE WHEN created_at>? THEN 1 ELSE 0 END),0) n24 FROM ledger WHERE kind IN ('ad','sub') GROUP BY ref").all(t - 24 * H).map((r) => [r.ref, r]));
@@ -1146,7 +1170,7 @@ H_.adminTasks = (c) => {
   Object.assign(claims, coinClaims); // coin ads are tracked in coin_ledger (key names never collide with star ads)
   const items = Object.entries(TASKS).map(([key, d]) => ({
     key, ...d, claims: (claims[key] || {}).n || 0, claims24: (claims[key] || {}).n24 || 0, paid: (claims[key] || {}).paid || 0,
-    sessions24: (sess[key] || {}).n || 0, clicks24: (sess[key] || {}).c || 0, subscribed: subs[key] || 0,
+    orderDone: d.type === 'sub' ? orderDone(key) : 0, sessions24: (sess[key] || {}).n || 0, clicks24: (sess[key] || {}).c || 0, subscribed: subs[key] || 0,
   }));
   return {
     items, settings: { spinAdUrl: SETTINGS.spinAdUrl, perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
@@ -1174,6 +1198,14 @@ function readTaskFields(b, cur) {
     if (b.postback !== undefined) out.postback = !!b.postback;
     if (out.postback && !cfg.postbackSecret) fail(400, 'NO_POSTBACK_SECRET');
   } else { out.click = false; out.postback = false; }
+  if (out.type === 'sub') { // channel order: target members, price per member (toman), owner note, amount received so far
+    const num = (v, max) => { if (!Number.isSafeInteger(v) || v < 0 || v > max) fail(400, 'BAD_AMOUNT'); return v; };
+    if (b.orderTarget !== undefined) out.orderTarget = num(b.orderTarget, 1e6);
+    if (b.orderPrice !== undefined) out.orderPrice = num(b.orderPrice, 1e7);
+    if (b.orderPaid !== undefined) out.orderPaid = num(b.orderPaid, 1e11);
+    if (b.orderOwner !== undefined) out.orderOwner = String(b.orderOwner).trim().slice(0, 80);
+    if ((out.orderTarget > 0 && !out.orderToken) || b.orderRegen) out.orderToken = crypto.randomBytes(12).toString('hex'); // private progress link for the channel owner
+  }
   if (out.type === 'ad' && out.enabled && !out.url) fail(400, 'BAD_URL');
   return out;
 }
@@ -1185,7 +1217,7 @@ H_.adminTaskCreate = (c) => tx(() => {
     if (Object.values(TASKS).some((d) => d.type === 'sub' && d.channel.toLowerCase() === channel.toLowerCase())) fail(409, 'DUPLICATE');
     if (!isHttps(String(c.body.url || '').trim())) fail(400, 'BAD_URL');
   }
-  const base = { type, reward: 0, rewardType: 'stars', url: '', channel, click: false, postback: false, enabled: true, maxCount: 0, windowH: 0 };
+  const base = { type, reward: 0, rewardType: 'stars', url: '', channel, click: false, postback: false, enabled: true, maxCount: 0, windowH: 0, orderTarget: 0, orderPrice: 0, orderPaid: 0, orderOwner: '', orderToken: '' };
   if (c.body.reward_m === undefined) fail(400, 'BAD_AMOUNT');
   const d = readTaskFields(c.body, base);
   const used = [...Object.keys(TASKS), ...q('SELECT DISTINCT task FROM task_limits WHERE task LIKE ?').all(type + '%').map((r) => r.task)];
@@ -1447,6 +1479,7 @@ const ROUTES = [
   ['POST', /^\/api\/admin\/users\/(?<id>\d+)\/reset-devices$/, H_.adminResetDevices, 'admin'],
   ['POST', /^\/api\/admin\/users\/(?<id>\d+)\/adjust$/, H_.adminAdjust, 'admin'],
   ['POST', /^\/api\/admin\/users\/(?<id>\d+)\/message$/, H_.adminMessage, 'admin'],
+  ['GET', /^\/api\/order\/(?<token>[a-f0-9]{24})$/, H_.orderPublic, 'none'],
   ['GET', /^\/api\/admin\/tasks$/, H_.adminTasks, 'admin'],
   ['POST', /^\/api\/admin\/tasks$/, H_.adminTaskCreate, 'admin'],
   ['POST', /^\/api\/admin\/tasks\/(?<key>[a-z]+\d+)$/, H_.adminTaskUpdate, 'admin'],
@@ -1529,6 +1562,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/healthz') return send(res, 200, { ok: true });
     if (url.pathname.startsWith('/api/')) { const out = await handleApi(req, res, url); return out === RAW ? undefined : send(res, 200, out); }
     if (url.pathname.startsWith('/r/') && req.method === 'GET') return redirectClick(req, res, url);
+    if (/^\/o\/[a-f0-9]{24}$/.test(url.pathname) && req.method === 'GET') { url.pathname = '/order.html'; return serveStatic(req, res, url); }
     return serveStatic(req, res, url);
   } catch (e) {
     if (e instanceof ApiError) return send(res, e.status, { error: e.code, ...e.extra });
