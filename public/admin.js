@@ -64,7 +64,7 @@
     current = name;
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name));
-    ({ dash: loadDash, users: () => loadUsers(0), wd: loadWd, ads: loadAds, settings: loadAds, wheel: loadWheel, lot: loadLot, act: loadAct, log: loadLog })[name]();
+    ({ dash: loadDash, users: () => loadUsers(0), wd: loadWd, ads: loadAds, settings: loadAds, wheel: loadWheel, lot: loadLot, act: loadAct, log: loadLog, ao: loadAdOrders })[name]();
   }
   $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button[data-tab]'); if (b) loadTab(b.dataset.tab); });
 
@@ -93,6 +93,7 @@
       stat('برداشت تایید‌شده', String(s.approvedWithdrawals.c), stars(s.approvedWithdrawals.s) + ' ⭐'),
       stat('حساب‌های مشکوک', String(s.flagged), `بن‌شده: ${s.banned}`, s.flagged > 0),
       stat('بدهی (جریمه‌های معوق)', stars(s.totalDebt), '⭐'));
+    { const ab = $('aoBadge'); ab.textContent = s.newAdOrders; ab.classList.toggle('hidden', !s.newAdOrders); }
     const badge = $('wdBadge'); badge.textContent = s.pendingWithdrawals.c; badge.classList.toggle('hidden', !s.pendingWithdrawals.c);
     const ch = $('charts'); ch.replaceChildren(
       barChart('کاربران جدید (۱۴ روز)', s.days, 'newUsers', String), barChart('کاربران فعال روزانه', s.days, 'activeUsers', String),
@@ -233,6 +234,25 @@
   }
   $('wdStatus').addEventListener('change', loadWd);
 
+  // ───────── ad orders (customers ordering promotion) ─────────
+  const AO_ST = { new: '🆕 جدید', contacted: '📩 تماس گرفته شد', paid: '💰 پرداخت شد', running: '🚀 در حال اجرا', done: '✅ انجام شد', rejected: '❌ رد شد' };
+  async function loadAdOrders() {
+    const st = $('aoStatus').value; const r = await guard(() => api('/api/admin/ad-orders?status=' + st)); if (!r) return;
+    const b = $('aoBadge'); b.textContent = r.newCount; b.classList.toggle('hidden', !r.newCount);
+    const rows = r.items.map((o) => {
+      const sel = el('select'); Object.entries(AO_ST).forEach(([v, n]) => { const op = el('option', '', n); op.value = v; if (v === o.status) op.selected = true; sel.append(op); });
+      const note = el('input'); note.value = o.admin_note || ''; note.maxLength = 300; note.placeholder = 'یادداشت (به کاربر هم فرستاده می‌شود)';
+      const price = el('input'); price.type = 'number'; price.min = '0'; price.step = '0.01'; price.value = o.price; price.style.width = '80px'; price.dir = 'ltr';
+      const save = btn('💾 ذخیره', 'good', async () => { if (await guard(() => api('/api/admin/ad-orders/' + o.id, { status: sel.value, adminNote: note.value.trim(), price: parseFloat(price.value) || 0 }))) { toast('ذخیره شد', 'good'); loadAdOrders(); } });
+      const act = el('span'); act.append(sel, price, note, save);
+      const who = btn(userLabel(o), '', async () => openUser(o.user_id));
+      const link = o.link.startsWith('@') ? el('a', '', o.link) : el('a', '', o.link); link.href = o.link.startsWith('@') ? 'https://t.me/' + o.link.slice(1) : o.link; link.target = '_blank'; link.rel = 'noopener'; link.dir = 'ltr';
+      return [num(String(o.id)), who, o.kind === 'group' ? 'گروه' : 'کانال', link, num(o.qty.toLocaleString('en-US'), 'gold'), num(o.price ? o.price + ' USDT' : '—'), o.note || '—', when(o.created_at), act];
+    });
+    $('aoTable').replaceChildren(table(['#', 'کاربر', 'نوع', 'نام / لینک', 'تعداد', 'مبلغ', 'توضیح کاربر', 'تاریخ', 'مدیریت'], rows));
+  }
+  $('aoStatus').addEventListener('change', loadAdOrders);
+
   // ───────── ads & channels ─────────
   let adsData = null; let rates = null;
   const rewardTxt = (t) => (t.rewardType === 'coins' ? t.reward + ' 🪙' : stars(t.reward) + ' ⭐');
@@ -244,16 +264,17 @@
     $('adsTable').replaceChildren(table(['#', 'وضعیت', 'پاداش', 'سقف', 'لینک تبلیغ', 'شرط', 'دریافت (۲۴س / کل)', 'کلیک ۲۴س', 'پرداختی'],
       ads.map((t) => [num(t.key), state(t), num(rewardTxt(t), 'gold'), num(`${t.maxCount || r.settings.perTaskLimit} / ${t.windowH || r.settings.windowH}س`), shortUrl(t.url), [t.click ? 'کلیک اجباری' : '', t.postback ? 'پست‌بک' : ''].filter(Boolean).join(' + ') || '—',
         num(`${t.claims24} / ${t.claims}`), t.click ? num(`${t.clicks24} از ${t.sessions24}`) : '—', num(t.rewardType === 'coins' ? t.paid + ' 🪙' : stars(t.paid))]), (i) => openTask(ads[i])));
-    const fx = (toman) => { const R = rates || {}; const usd = R.rateToman > 0 ? toman / R.rateToman : 0; return { usd, stars: R.rateStar > 0 ? usd / R.rateStar : 0, ton: R.rateTon > 0 ? usd / R.rateTon : 0 }; };
-    const fmtFx = (toman) => { const f = fx(toman); const R = rates || {}; if (!(R.rateToman > 0)) return ''; return ` ≈ $${f.usd.toFixed(2)}` + (R.rateStar > 0 ? ` ≈ ${Math.round(f.stars).toLocaleString('en-US')} ⭐` : '') + (R.rateTon > 0 ? ` ≈ ${f.ton.toFixed(2)} TON` : ''); };
-    const rev = (t) => Math.min(t.orderDone, t.orderTarget || t.orderDone) * (t.orderPrice || 0); // toman earned from this order
+    const usd = (n) => (Math.round((n || 0) * 100) / 100).toLocaleString('en-US') + ' USDT';
+    const fmtFx = (n) => { const R = rates || {}; return R.cryptoRate > 0 && n ? ` ≈ ${Math.round(n / R.cryptoRate).toLocaleString('en-US')} ⭐` : ''; }; // ⭐ equivalent via the payout rate (USD per star)
+    const got = (t) => (t.orderStay > 0 ? t.orderKept : t.orderDone); // members counted for the order (stayers only when a minimum stay is set)
+    const rev = (t) => Math.min(got(t), t.orderTarget || got(t)) * (t.orderPrice || 0); // USDT earned from this order
     const tot = subs.reduce((a, t) => ({ rev: a.rev + rev(t), got: a.got + (t.orderPaid || 0) }), { rev: 0, got: 0 });
-    $('subsSummary').textContent = tot.rev || tot.got ? `💰 درآمد سفارش‌ها: ${tot.rev.toLocaleString('en-US')} تومان${fmtFx(tot.rev)}\nدریافت‌شده: ${tot.got.toLocaleString('en-US')} تومان${fmtFx(tot.got)} · مانده طلب: ${(tot.rev - tot.got).toLocaleString('en-US')} تومان${fmtFx(tot.rev - tot.got)}` : '';
+    $('subsSummary').textContent = tot.rev || tot.got ? `💰 درآمد سفارش‌ها: ${usd(tot.rev)}${fmtFx(tot.rev)}\nدریافت‌شده: ${usd(tot.got)}${fmtFx(tot.got)} · مانده طلب: ${usd(tot.rev - tot.got)}${fmtFx(tot.rev - tot.got)}` : '';
     $('subsTable').replaceChildren(table(['#', 'وضعیت', 'پاداش', 'کانال', 'سفارش (انجام/هدف)', 'درآمد', 'مانده طلب', 'صاحب کانال', 'عضو فعلی', 'پرداختی'],
-      subs.map((t) => [num(t.key), state(t), num(rewardTxt(t), 'gold'), num(t.channel), num(t.orderTarget ? `${t.orderDone} / ${t.orderTarget}` : String(t.orderDone)), num(rev(t) ? rev(t).toLocaleString('en-US') + fmtFx(rev(t)) : '—'), num(t.orderPrice ? (rev(t) - (t.orderPaid || 0)).toLocaleString('en-US') : '—'), t.orderOwner || '—', num(String(t.subscribed)), num(t.rewardType === 'coins' ? t.paid + ' 🪙' : stars(t.paid))]), (i) => openTask(subs[i])));
-    $('setLimit').value = r.settings.perTaskLimit; $('setWindow').value = r.settings.windowH; $('setSpinAd').value = r.settings.spinAdUrl || ''; $('setPayStars').value = r.settings.payUrlStars || '{profile}'; $('setPayGift').value = r.settings.payUrlGift || '{profile}';
+      subs.map((t) => [num(t.key), state(t), num(rewardTxt(t), 'gold'), num(t.channel), num((t.orderTarget ? `${got(t)} / ${t.orderTarget}` : String(got(t))) + (t.orderStay > 0 ? ` 🕒${t.orderStay}d` + (t.orderFinal ? ' ✔' : '') : '')), num(rev(t) ? usd(rev(t)) + fmtFx(rev(t)) : '—'), num(t.orderPrice ? usd(rev(t) - (t.orderPaid || 0)) : '—'), t.orderOwner || '—', num(String(t.subscribed)), num(t.rewardType === 'coins' ? t.paid + ' 🪙' : stars(t.paid))]), (i) => openTask(subs[i])));
+    $('setLimit').value = r.settings.perTaskLimit; $('setRecheck').value = r.settings.subRecheckMin; $('setWindow').value = r.settings.windowH; $('setSpinAd').value = r.settings.spinAdUrl || ''; $('setPayStars').value = r.settings.payUrlStars || '{profile}'; $('setPayGift').value = r.settings.payUrlGift || '{profile}';
     { const a = r.settings.adsg; $('setAdsgOn').checked = a.on; $('setAdsgId').value = a.id; $('setAdsgType').value = a.rtype; $('setAdsgReward').value = a.rtype === 'stars' ? a.reward / 1000 : a.reward; $('setAdsgCooldown').value = a.cooldownSec; $('setAdsgDaily').value = a.daily; $('setAdsgMin').value = a.minWatchSec; $('setAdsgDebug').checked = a.debug; }
-    $('setTadsId').value = r.settings.tadsId || ''; $('setTadsCoins').value = r.settings.tadsCoins; $('setTadsCooldown').value = r.settings.tadsCooldown; $('setTadsDaily').value = r.settings.tadsDaily; $('setTadsHook').value = r.settings.tadsHookUrl || ''; $('setTadsDebug').checked = !!r.settings.tadsDebug; $('setTadsTest').checked = !!r.settings.tadsTest; $('setOnGift').checked = !!r.settings.payGift; $('setOnBalance').checked = !!r.settings.payBalance; $('setOnCrypto').checked = !!r.settings.payCrypto; $('setCryptoRate').value = r.settings.cryptoRate; $('setCryptoMin').value = r.settings.cryptoMinUsd; $('setSupport').value = r.settings.supportUrl || ''; $('setOrderUrl').value = r.settings.orderUrl || ''; $('setOrderIntro').value = r.settings.orderIntro || ''; $('setOrderPrices').value = r.settings.orderPrices || ''; $('setRateToman').value = r.settings.rateToman; $('setRateStar').value = r.settings.rateStar; $('setRateTon').value = r.settings.rateTon; rates = r.settings; { const n = r.settings.notif, sk = r.settings.streak; $('setNotifOn').checked = n.on; $('setNotifDaily').checked = n.daily; $('setNotifRisk').checked = n.risk; $('setNotifAdRest').checked = n.adRest; $('setNotifNewSub').checked = n.newSub; $('setNotifMax').value = n.maxPerDay; $('notifStat').textContent = `ارسال‌شده از آخرین راه‌اندازی سرور — روزانه: ${n.stat.daily}، زنجیره: ${n.stat.risk}، استراحت تبلیغ: ${n.stat.adRest}، تسک جدید: ${n.stat.newSub}، مسدودکنندگان ربات: ${n.stat.blocked}`; $('setStreakOn').checked = sk.on; $('setStreakBonuses').value = sk.bonuses.map((x) => x / 1000).join(', '); $('setStreakMarks').value = sk.marks.join(', '); } $('setEta').value = r.settings.payEtaH; $('setFaq').value = (r.settings.faq || []).map((x) => x.q + '\n' + x.a).join('\n---\n');
+    $('setTadsId').value = r.settings.tadsId || ''; $('setTadsCoins').value = r.settings.tadsCoins; $('setTadsCooldown').value = r.settings.tadsCooldown; $('setTadsDaily').value = r.settings.tadsDaily; $('setTadsHook').value = r.settings.tadsHookUrl || ''; $('setTadsDebug').checked = !!r.settings.tadsDebug; $('setTadsTest').checked = !!r.settings.tadsTest; $('setOnGift').checked = !!r.settings.payGift; $('setOnBalance').checked = !!r.settings.payBalance; $('setOnCrypto').checked = !!r.settings.payCrypto; $('setCryptoRate').value = r.settings.cryptoRate; $('setCryptoMin').value = r.settings.cryptoMinUsd; $('setSupport').value = r.settings.supportUrl || ''; $('setOrderUrl').value = r.settings.orderUrl || ''; $('setOrderIntro').value = r.settings.orderIntro || ''; $('setOrderPrices').value = r.settings.orderPrices || ''; $('setOrderUnit').value = r.settings.orderUnit; $('setOrderMin').value = r.settings.orderMin; rates = r.settings; { const n = r.settings.notif, sk = r.settings.streak; $('setNotifOn').checked = n.on; $('setNotifDaily').checked = n.daily; $('setNotifRisk').checked = n.risk; $('setNotifAdRest').checked = n.adRest; $('setNotifNewSub').checked = n.newSub; $('setNotifMax').value = n.maxPerDay; $('notifStat').textContent = `ارسال‌شده از آخرین راه‌اندازی سرور — روزانه: ${n.stat.daily}، زنجیره: ${n.stat.risk}، استراحت تبلیغ: ${n.stat.adRest}، تسک جدید: ${n.stat.newSub}، مسدودکنندگان ربات: ${n.stat.blocked}`; $('setStreakOn').checked = sk.on; $('setStreakBonuses').value = sk.bonuses.map((x) => x / 1000).join(', '); $('setStreakMarks').value = sk.marks.join(', '); } $('setEta').value = r.settings.payEtaH; $('setFaq').value = (r.settings.faq || []).map((x) => x.q + '\n' + x.a).join('\n---\n');
     $('adsHint').textContent = 'برای ویرایش، روی هر ردیف کلیک کنید. تغییرات تا حدود یک دقیقه بعد در مینی‌اپ کاربران اعمال می‌شود. تسک غیرفعال برای کاربران مخفی می‌شود.';
   }
   $('addAd').addEventListener('click', () => openTask(null, 'ad'));
@@ -261,14 +282,13 @@
   // each settings form saves only its own section
   const csv = (id) => $(id).value.split(/[,،\s]+/).filter(Boolean);
   const SEC = {
-    fLimits: () => ({ perTaskLimit: parseInt($('setLimit').value, 10), windowH: parseInt($('setWindow').value, 10), spinAdUrl: $('setSpinAd').value.trim() }),
+    fLimits: () => ({ subRecheckMin: parseInt($('setRecheck').value, 10), perTaskLimit: parseInt($('setLimit').value, 10), windowH: parseInt($('setWindow').value, 10), spinAdUrl: $('setSpinAd').value.trim() }),
     fPay: () => ({ payUrlStars: $('setPayStars').value.trim(), payUrlGift: $('setPayGift').value.trim(), payGift: $('setOnGift').checked, payBalance: $('setOnBalance').checked, payCrypto: $('setOnCrypto').checked, cryptoRate: parseFloat($('setCryptoRate').value) || 0.01, cryptoMinUsd: parseFloat($('setCryptoMin').value) || 0 }),
     fAdsg: () => ({ adsgOn: $('setAdsgOn').checked, adsgId: $('setAdsgId').value.trim(), adsgType: $('setAdsgType').value, adsgReward: $('setAdsgType').value === 'stars' ? Math.round((parseFloat($('setAdsgReward').value) || 0) * 1000) : Math.round(parseFloat($('setAdsgReward').value) || 0), adsgCooldown: parseInt($('setAdsgCooldown').value, 10) || 0, adsgDaily: parseInt($('setAdsgDaily').value, 10) || 0, adsgMinWatch: parseInt($('setAdsgMin').value, 10) || 0, adsgDebug: $('setAdsgDebug').checked }),
     fTads: () => ({ tadsId: $('setTadsId').value.trim(), tadsDebug: $('setTadsDebug').checked, tadsTest: $('setTadsTest').checked, tadsCoins: parseInt($('setTadsCoins').value, 10) || 0, tadsCooldown: parseInt($('setTadsCooldown').value, 10) || 0, tadsDaily: parseInt($('setTadsDaily').value, 10) || 0 }),
     fNotif: () => ({ notifOn: $('setNotifOn').checked, notifDaily: $('setNotifDaily').checked, notifRisk: $('setNotifRisk').checked, notifAdRest: $('setNotifAdRest').checked, notifNewSub: $('setNotifNewSub').checked, notifMax: parseInt($('setNotifMax').value, 10) || 3 }),
     fStreak: () => ({ streakOn: $('setStreakOn').checked, streakBonuses: csv('setStreakBonuses').map((x) => Math.round(parseFloat(x) * 1000)), streakMarks: csv('setStreakMarks').map(Number) }),
-    fOrder: () => ({ orderUrl: $('setOrderUrl').value.trim(), orderIntro: $('setOrderIntro').value.trim(), orderPrices: $('setOrderPrices').value.trim() }),
-    fRates: () => ({ rateToman: parseFloat($('setRateToman').value) || 0, rateStar: parseFloat($('setRateStar').value) || 0, rateTon: parseFloat($('setRateTon').value) || 0 }),
+    fOrder: () => ({ orderUrl: $('setOrderUrl').value.trim(), orderIntro: $('setOrderIntro').value.trim(), orderPrices: $('setOrderPrices').value.trim(), orderUnit: parseFloat($('setOrderUnit').value) || 0, orderMin: parseInt($('setOrderMin').value, 10) || 100 }),
     fSupport: () => ({ supportUrl: $('setSupport').value.trim(), payEtaH: parseInt($('setEta').value, 10) || 0, faq: $('setFaq').value.split(/\n-{3,}\n/).map((b) => { const l = b.trim().split('\n'); return { q: (l.shift() || '').trim(), a: l.join('\n').trim() }; }).filter((x) => x.q && x.a) }),
   };
   Object.keys(SEC).forEach((id) => $(id).addEventListener('submit', async (e) => {
@@ -321,13 +341,14 @@
       winh = el('input'); winh.type = 'number'; winh.min = '0'; winh.max = '720'; winh.dir = 'ltr'; winh.value = t ? t.windowH : 0; winh.placeholder = '0';
       field(`ساعت استراحت بعد از رسیدن به سقف (۰ = پیش‌فرض عمومی: ${adsData ? adsData.settings.windowH : ''})`, winh);
     } else form.append(el('div', 'hintbox', 'تسک عضویت برای هر کاربر فقط یک‌بار قابل انجام است (سقف روزانه ندارد).'));
-    let oT = null; let oP = null; let oO = null; let oPaid = null; let oRegen = null;
+    let oT = null; let oP = null; let oO = null; let oPaid = null; let oStay = null; let oRegen = null;
     if (isSub) { // channel order (campaign sold to a channel owner)
       form.append(el('div', 'hintbox', '📦 سفارش عضو (اختیاری): اگر هدف تعیین کنید، با رسیدن به آن تسک خودکار خاموش می‌شود و به شما پیام می‌آید.'));
       const num = (v, ph) => { const i = el('input'); i.type = 'number'; i.min = '0'; i.dir = 'ltr'; i.value = v || 0; i.placeholder = ph; return i; };
       oT = field('هدف تعداد عضو (۰ = بدون هدف)', num(t && t.orderTarget, '0'));
-      oP = field('قیمت هر عضو (تومان) — فقط برای محاسبه‌ی درآمد', num(t && t.orderPrice, '0'));
-      oPaid = field('مبلغ دریافت‌شده از صاحب کانال تا الان (تومان)', num(t && t.orderPaid, '0'));
+      oStay = field('حداقل ماندن اعضا در کانال (روز؛ ۰ = بررسی نشود). با مقدار بیشتر از ۰ فقط اعضای ماندگار به هدف شمرده می‌شوند و اگر کسی برود تسک دوباره باز می‌شود', num(t && t.orderStay, '0'));
+      oP = field('قیمت هر عضو (USDT، مثلاً 0.05) — فقط برای محاسبه‌ی درآمد', num(t && t.orderPrice, '0'));
+      oPaid = field('مبلغ دریافت‌شده از صاحب کانال تا الان (USDT)', num(t && t.orderPaid, '0'));
       oO = field('صاحب کانال / توضیح (فقط برای شما)', el('input')); oO.value = (t && t.orderOwner) || ''; oO.maxLength = 80;
       if (t && t.orderToken) {
         const link = location.origin + '/o/' + t.orderToken; const lb = el('div', 'hintbox'); lb.append('لینک خصوصی پیشرفت برای صاحب کانال (فقط‌خواندنی): ');
@@ -342,7 +363,7 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); const coins = rtype.value === 'coins'; const m = coins ? Math.round(parseFloat(reward.value)) : Math.round(parseFloat(reward.value) * 1000);
       const b = { reward_type: rtype.value, reward_m: m, url: url.value.trim(), enabled: enabled.checked };
-      if (isSub) { b.orderTarget = parseInt(oT.value, 10) || 0; b.orderPrice = parseInt(oP.value, 10) || 0; b.orderPaid = parseInt(oPaid.value, 10) || 0; b.orderOwner = oO.value.trim(); if (oRegen && oRegen.checked) b.orderRegen = true; }
+      if (isSub) { b.orderTarget = parseInt(oT.value, 10) || 0; b.orderStay = parseInt(oStay.value, 10) || 0; b.orderPrice = parseFloat(oP.value) || 0; b.orderPaid = parseFloat(oPaid.value) || 0; b.orderOwner = oO.value.trim(); if (oRegen && oRegen.checked) b.orderRegen = true; }
       if (!isSub) { b.click = click.checked; b.postback = postback.checked; b.maxCount = parseInt(maxc.value, 10) || 0; b.windowH = parseInt(winh.value, 10) || 0; }
       if (isNew) { b.type = type; if (isSub) b.channel = channel.value.trim(); } else if (isSub && !t.channel) b.channel = channel.value.trim();
       if (await guard(() => api(isNew ? '/api/admin/tasks' : '/api/admin/tasks/' + t.key, b))) { toast('ذخیره شد', 'good'); drawer.classList.add('hidden'); loadAds(); }

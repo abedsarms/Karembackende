@@ -28,6 +28,7 @@
                 <button type="button" data-tab="dash" class="active">📊 داشبورد</button>
                 <button type="button" data-tab="users">👥 کاربران</button>
                 <button type="button" data-tab="wd">💸 برداشت‌ها <b id="wdBadge" class="badge hidden"></b></button>
+                <button type="button" data-tab="ao">📣 سفارش‌های تبلیغ <b id="aoBadge" class="badge hidden"></b></button>
                 <button type="button" data-tab="ads">📢 تبلیغات و کانال‌ها</button>
                 <button type="button" data-tab="settings">⚙️ تنظیمات عمومی</button>
                 <button type="button" data-tab="wheel">🎡 گردونه شانس</button>
@@ -76,6 +77,17 @@
                 <div id="wdTable"></div>
             </section>
 
+            <section id="tab-ao" class="tab">
+                <div class="filters">
+                    <select id="aoStatus" aria-label="وضعیت">
+                        <option value="open">باز (جدید تا در حال اجرا)</option><option value="new">جدید</option><option value="contacted">تماس گرفته شد</option>
+                        <option value="paid">پرداخت شد</option><option value="running">در حال اجرا</option><option value="done">انجام شد</option>
+                        <option value="rejected">رد شده</option><option value="all">همه</option>
+                    </select>
+                </div>
+                <div id="aoTable"></div>
+            </section>
+
             <section id="tab-ads" class="tab">
                 <h2>📢 تبلیغات و کانال‌ها</h2>
                 <div class="subnav">
@@ -97,6 +109,7 @@
                 <div class="subpane" id="sp-limits">
                     <form id="fLimits" class="card form-grid" data-sec="fLimits">
                     <label>پیش‌فرض: تعداد تبلیغ مجاز برای هر کاربر در هر تسک (هر تبلیغ می‌تواند عدد جداگانه داشته باشد)<input id="setLimit" type="number" min="1" max="1000" dir="ltr" required></label>
+                    <label>فاصله‌ی بررسی مجدد عضویت کانال‌ها (دقیقه؛ ۵ تا ۱۴۴۰). کمتر = تشخیص سریع‌تر ترک کانال ولی درخواست بیشتر به تلگرام<input id="setRecheck" type="number" min="5" max="1440" dir="ltr" required></label>
                     <label>پیش‌فرض: ساعت استراحت بعد از رسیدن به سقف (بازه‌ی ریست)<input id="setWindow" type="number" min="1" max="720" dir="ltr" required></label>
                     <label>لینک تبلیغ گردونه شانس (بعد از چرخش)<input id="setSpinAd" type="url" dir="ltr" placeholder="https://…"></label>
                         <button class="btn primary" type="submit">ذخیره</button>
@@ -138,7 +151,6 @@
                     <button type="button" data-sub="sp-streak">🔥 زنجیره‌ی روزانه</button>
                     <button type="button" data-sub="sp-support">❓ پشتیبانی و راهنما</button>
                     <button type="button" data-sub="sp-order">📣 سفارش تبلیغ</button>
-                    <button type="button" data-sub="sp-rates">💱 نرخ تبدیل درآمد</button>
                 </div>
                 <div class="subpane active" id="sp-pay">
                     <form id="fPay" class="card form-grid" data-sec="fPay">
@@ -176,16 +188,9 @@
                     <form id="fOrder" class="card form-grid" data-sec="fOrder">
                         <label>لینک تماس برای سفارش (آیدی یا کانال تلگرام، https://t.me/…؛ خالی = از لینک پشتیبانی استفاده می‌شود)<input id="setOrderUrl" type="text" dir="ltr" placeholder="https://t.me/mysupport"></label>
                         <label>متن معرفی (برای مینی‌اپ؛ هر دو کادر خالی = بخش «سفارش تبلیغ» نمایش داده نمی‌شود)<textarea id="setOrderIntro" rows="4" dir="auto" maxlength="600" placeholder="برای کانال یا ربات خود عضو واقعی بگیرید..."></textarea></label>
-                        <label>جدول قیمت (هر خط یک مورد، مثلاً: ۱۰۰ عضو = ۳۰۰٬۰۰۰ تومان)<textarea id="setOrderPrices" rows="6" dir="auto" maxlength="1200"></textarea></label>
-                        <button class="btn primary" type="submit">ذخیره</button>
-                    </form>
-                </div>
-                <div class="subpane" id="sp-rates">
-                    <form id="fRates" class="card form-grid" data-sec="fRates">
-                        <div class="hintbox">این نرخ‌ها فقط برای نمایش درآمد سفارش‌ها در پنل استفاده می‌شوند. تغییرشان چیزی را در حساب کاربران عوض نمی‌کند.</div>
-                        <label>قیمت هر دلار (تومان)<input id="setRateToman" type="number" min="0" step="1" dir="ltr"></label>
-                        <label>قیمت هر ⭐ استارز (دلار)<input id="setRateStar" type="number" min="0" step="0.001" dir="ltr"></label>
-                        <label>قیمت هر گرام / تون TON (دلار؛ ۰ = نمایش داده نشود). قیمت لحظه‌ای را خودتان وارد کنید<input id="setRateTon" type="number" min="0" step="0.01" dir="ltr"></label>
+                        <label>قیمت هر عضو (USDT؛ ۰ = قیمت خودکار در فرم نمایش داده نشود)<input id="setOrderUnit" type="number" min="0" step="0.001" dir="ltr"></label>
+                        <label>حداقل تعداد سفارش<input id="setOrderMin" type="number" min="1" step="1" dir="ltr"></label>
+                        <label>جدول قیمت (هر خط یک مورد، مثلاً: ۱۰۰ عضو = ۵ USDT)<textarea id="setOrderPrices" rows="6" dir="auto" maxlength="1200"></textarea></label>
                         <button class="btn primary" type="submit">ذخیره</button>
                     </form>
                 </div>

@@ -138,7 +138,7 @@
     if (!$('coinBadgeIco').firstChild && window.LotteryArt) { $('coinBadgeIco').append(LotteryArt.coin(18)); $('lotCoinIco').append(LotteryArt.coin(20)); }
     $('walletBalance').textContent = fmt(S.balance) + ' ⭐';
     $('dailyRewardBadge').textContent = '⭐ ' + fmt(S.daily.reward + (S.daily.bonus || 0));
-    renderStreak(); { const o = S.config.order; $('orderRow').classList.toggle('hidden', !o); }
+    renderStreak(); { const o = S.config.order; $('orderRow').classList.toggle('hidden', !o); $('orderHome').classList.toggle('hidden', !o); }
     { const d = S.daily; $('streakLine').textContent = d.streakOn === false ? '' : d.streak ? tr('streakLine', { n: d.streak, b: fmt(d.bonus || 0) }) : tr('streakStart');
       $('notifRow').classList.toggle('hidden', !S.config.notifAvail); $('notifChk').checked = !S.notifOff; }
     $('refDesc').innerHTML = rich(tr('refDesc', { n: S.config.refAdsNeeded, b: fmt(S.config.refBonus), p: S.config.refPct }));
@@ -195,7 +195,7 @@
       c.badgeSig = sig; c.badge.replaceChildren(); c.badge.classList.toggle('coin', coins); c.card.classList.toggle('coin-card', coins);
       if (coins && window.LotteryArt) { c.badge.append(LotteryArt.coin(16), document.createTextNode(String(t.reward))); } else c.badge.textContent = '⭐ ' + fmt(t.reward);
     }
-    c.guide.textContent = tr(c.type === 'ad' ? (t.click ? 'guideAdClick' : 'guideAd') : 'guideSub');
+    c.guide.textContent = tr(c.type === 'ad' ? (t.click ? 'guideAdClick' : 'guideAd') : 'guideSub') + (c.type === 'sub' && t.stay > 0 ? ' ' + tr('guideStay', { d: t.stay }) : '');
     const limited = c.type === 'ad' && t.resetAt > now;
     // limit label
     if (c.type === 'ad') {
@@ -242,6 +242,7 @@
     try {
       const r = await api('/api/task/claim', { sessionId: u.sessionId });
       ui[key] = { cooldownUntil: Date.now() + S.config.waitSec * 1000 + 300 }; setMsg(key, r.halved ? 'warn' : 'ok', tr(r.coins ? (r.halved ? 'claimedHalfCoins' : 'claimedCoins') : (r.halved ? 'claimedHalf' : 'claimed'), { n: r.coins ? r.reward : fmt(r.reward) })); haptic('success');
+      { const st = (S.tasks[key] || {}).stay; if (st > 0) ui[key].msg += ' ' + tr('stayClaimed', { d: st }); }
       applyState(r.state);
     } catch (e) {
       u.busy = false;
@@ -297,11 +298,41 @@
   function openOrder() {
     const o = S.config.order || null; if (!o) return; const nodes = [];
     if (o.intro) nodes.push(el('p', 'order-intro', o.intro));
+    if (o.unit > 0) nodes.push(el('div', 'order-unit', tr('orderUnitLine', { n: +o.unit.toFixed(4) })));
     if (o.prices.length) { const ul = el('div', 'order-prices'); o.prices.forEach((p) => ul.append(el('div', 'order-price', p))); nodes.push(ul); }
-    nodes.push(el('p', 'hint', tr('orderNote')));
+    // order form
+    const form = el('form', 'order-form'); form.noValidate = true;
+    const lab = (text, input) => { const l = el('label'); l.append(el('span', '', text), input); form.append(l); return input; };
+    const kind = el('select', 'styled'); [['channel', tr('orderKindChannel')], ['group', tr('orderKindGroup')]].forEach(([v, n]) => { const op = el('option', '', n); op.value = v; kind.append(op); }); lab(tr('orderKind'), kind);
+    const link = el('input'); link.type = 'text'; link.dir = 'ltr'; link.maxLength = 80; link.placeholder = '@channel_name'; link.autocomplete = 'off'; lab(tr('orderLink'), link);
+    const qty = el('input'); qty.type = 'number'; qty.inputMode = 'numeric'; qty.min = String(o.min); qty.step = '1'; qty.value = String(o.min); qty.dir = 'ltr'; lab(tr('orderQty', { min: o.min }), qty);
+    const note = el('textarea'); note.rows = 2; note.maxLength = 300; note.placeholder = tr('orderNotePh'); lab(tr('orderNoteLbl'), note);
+    const total = el('div', 'order-total'); form.append(total);
+    const calc = () => { const n = parseInt(qty.value, 10) || 0; total.textContent = o.unit > 0 && n > 0 ? tr('orderTotal', { n: +(Math.round(n * o.unit * 100) / 100).toFixed(2) }) : ''; };
+    qty.addEventListener('input', calc); calc();
+    const msg = el('div', 'channel-status-msg'); msg.setAttribute('role', 'status');
+    const send = el('button', 'btn-green', tr('orderSubmit')); send.type = 'submit'; form.append(send, msg);
+    const mine = el('div', 'order-mine');
+    const loadMine = async () => {
+      try {
+        const r = await api('/api/ad-orders'); mine.replaceChildren();
+        if (!r.items.length) return;
+        mine.append(el('b', 'order-mine-h', tr('orderMine')));
+        r.items.forEach((it) => { const row = el('div', 'order-mine-row'); row.append(el('span', '', `#${it.id} · ${it.link} · ${it.qty.toLocaleString('en-US')}`), el('span', 'order-st st-' + it.status, tr('orderSt_' + it.status))); mine.append(row); if (it.admin_note) mine.append(el('div', 'hint small', it.admin_note)); });
+      } catch { /* ignore */ }
+    };
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); send.disabled = true; msg.className = 'channel-status-msg'; msg.textContent = '';
+      try {
+        await api('/api/ad-order', { kind: kind.value, link: link.value.trim(), qty: parseInt(qty.value, 10) || 0, note: note.value.trim() });
+        msg.className = 'channel-status-msg ok'; msg.textContent = tr('orderSent'); link.value = ''; note.value = ''; haptic('success'); loadMine();
+      } catch (er) { msg.className = 'channel-status-msg err'; msg.textContent = errText(er); } finally { send.disabled = false; }
+    });
+    nodes.push(form, mine, el('p', 'hint', tr('orderNote')));
     if (o.url) { const b = el('button', 'btn-orange faq-support', tr('orderContact')); b.type = 'button'; b.addEventListener('click', () => openUrl(o.url)); nodes.push(b); }
-    openLotModal(tr('orderBtn'), nodes);
+    openLotModal(tr('orderBtn'), nodes); loadMine();
   }
+  if ($('orderHomeBtn')) $('orderHomeBtn').addEventListener('click', openOrder);
   if ($('orderBtn')) $('orderBtn').addEventListener('click', () => { toggleModal(false); openOrder(); });
   if ($('helpBtn')) $('helpBtn').addEventListener('click', () => { toggleModal(false); openHelp(); });
   const termsLink = $('termsLink');
