@@ -126,7 +126,7 @@ const STREAK = { on: true, bonuses: [0, 10, 20, 30, 40, 50, 70], marks: [1, 3, 5
 const streakBonus = (day) => (STREAK.on && day >= 1 ? STREAK.bonuses[Math.min(day, STREAK.bonuses.length) - 1] || 0 : 0);
 const cleanMarks = (m, n) => [...new Set((Array.isArray(m) ? m : []).map(Number).filter((x) => Number.isSafeInteger(x) && x >= 1 && x <= n))].sort((a, b) => a - b).slice(0, 8);
 const NSTAT = { daily: 0, risk: 0, adRest: 0, newSub: 0, blocked: 0 };
-const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}', supportUrl: '', payEtaH: 48, faq: [] }; // overridden by DB
+const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}', orderUrl: '', orderIntro: '', orderPrices: '', rateToman: 267000, rateTon: 0, rateStar: 0.01, supportUrl: '', payEtaH: 48, faq: [] }; // overridden by DB
 const EARN_KINDS = ['ad', 'sub', 'daily', 'ref_bonus', 'ref_commission', 'captcha'];
 const COMMISSION_KINDS = ['ad', 'sub', 'daily'];
 
@@ -317,6 +317,10 @@ function loadTasks() {
   if (st.streakOn !== undefined) STREAK.on = st.streakOn === '1';
   if (st.streakBonuses) { try { const b = JSON.parse(st.streakBonuses); if (Array.isArray(b) && b.length >= 2 && b.length <= 30 && b.every((x) => Number.isSafeInteger(x) && x >= 0 && x <= 1e5)) STREAK.bonuses = b; } catch { /* keep */ } }
   if (st.streakMarks) { try { STREAK.marks = cleanMarks(JSON.parse(st.streakMarks), STREAK.bonuses.length); } catch { /* keep */ } }
+  if (st.orderUrl !== undefined && /^https:\/\/t\.me\//i.test(st.orderUrl)) SETTINGS.orderUrl = st.orderUrl;
+  if (st.orderIntro !== undefined) SETTINGS.orderIntro = String(st.orderIntro).slice(0, 600);
+  if (st.orderPrices !== undefined) SETTINGS.orderPrices = String(st.orderPrices).slice(0, 1200);
+  for (const k of ['rateToman', 'rateTon', 'rateStar']) if (st[k] !== undefined && Number.isFinite(+st[k]) && +st[k] >= 0) SETTINGS[k] = +st[k];
   if (st.supportUrl !== undefined && /^https:\/\/t\.me\//i.test(st.supportUrl)) SETTINGS.supportUrl = st.supportUrl;
   if (st.payEtaH !== undefined && Number.isSafeInteger(+st.payEtaH) && +st.payEtaH >= 0) SETTINGS.payEtaH = +st.payEtaH;
   if (st.faq) { try { SETTINGS.faq = sanitizeFaq(JSON.parse(st.faq)); } catch { /* keep */ } }
@@ -542,7 +546,8 @@ function buildState(uid) {
     withdrawals: wd,
     captchaRequired: u.claims_since_captcha >= RULES.captchaEvery,
     config: {
-      waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq }, notifAvail: NOTIF.on, minWithdraw: RULES.minWithdraw, payout: { gift: PAYOUT.on.gift, balance: PAYOUT.on.balance, crypto: PAYOUT.on.crypto, rate: PAYOUT.rate, minUsd: PAYOUT.minUsd, nets: Object.keys(CRYPTO_NETS) }, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
+      waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq },
+      order: SETTINGS.orderIntro || SETTINGS.orderPrices ? { intro: SETTINGS.orderIntro, prices: SETTINGS.orderPrices.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 12), url: SETTINGS.orderUrl || SETTINGS.supportUrl } : null, notifAvail: NOTIF.on, minWithdraw: RULES.minWithdraw, payout: { gift: PAYOUT.on.gift, balance: PAYOUT.on.balance, crypto: PAYOUT.on.crypto, rate: PAYOUT.rate, minUsd: PAYOUT.minUsd, nets: Object.keys(CRYPTO_NETS) }, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
       captchaReward: RULES.captchaReward, spinWaitSec: RULES.spinWaitSec, refAdsNeeded: RULES.refAdsNeeded, refBonus: RULES.refBonus, refPct: RULES.refPct,
       prizes: RULES.leaguePrizes, dev: cfg.devMode,
     },
@@ -1174,7 +1179,7 @@ H_.adminTasks = (c) => {
   }));
   return {
     items, settings: { spinAdUrl: SETTINGS.spinAdUrl, perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
-      adsg: { ...ADSG }, notif: { ...NOTIF, stat: NSTAT }, streak: { ...STREAK }, supportUrl: SETTINGS.supportUrl, payEtaH: SETTINGS.payEtaH, faq: SETTINGS.faq, tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
+      adsg: { ...ADSG }, notif: { ...NOTIF, stat: NSTAT }, streak: { ...STREAK }, orderUrl: SETTINGS.orderUrl, orderIntro: SETTINGS.orderIntro, orderPrices: SETTINGS.orderPrices, rateToman: SETTINGS.rateToman, rateTon: SETTINGS.rateTon, rateStar: SETTINGS.rateStar, supportUrl: SETTINGS.supportUrl, payEtaH: SETTINGS.payEtaH, faq: SETTINGS.faq, tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
     postbackTemplate: cfg.postbackSecret ? `${baseUrl(c.req)}/api/postback?secret=${cfg.postbackSecret}&sid={sid}` : '',
   };
 };
@@ -1249,6 +1254,10 @@ H_.adminSettings = (c) => {
     STREAK.bonuses = b; saveSetting('streakBonuses', JSON.stringify(b)); STREAK.marks = cleanMarks(STREAK.marks, b.length); saveSetting('streakMarks', JSON.stringify(STREAK.marks));
   }
   if (c.body.streakMarks !== undefined) { STREAK.marks = cleanMarks(c.body.streakMarks, STREAK.bonuses.length); saveSetting('streakMarks', JSON.stringify(STREAK.marks)); }
+  if (c.body.orderUrl !== undefined) { const u = String(c.body.orderUrl).trim(); if (u && !/^https:\/\/t\.me\/[A-Za-z0-9_+\/-]{2,}$/i.test(u)) fail(400, 'BAD_URL'); SETTINGS.orderUrl = u; saveSetting('orderUrl', u); }
+  if (c.body.orderIntro !== undefined) { SETTINGS.orderIntro = String(c.body.orderIntro).trim().slice(0, 600); saveSetting('orderIntro', SETTINGS.orderIntro); }
+  if (c.body.orderPrices !== undefined) { SETTINGS.orderPrices = String(c.body.orderPrices).trim().slice(0, 1200); saveSetting('orderPrices', SETTINGS.orderPrices); }
+  for (const [k, max] of [['rateToman', 1e8], ['rateTon', 1e6], ['rateStar', 100]]) if (c.body[k] !== undefined) { const n = Number(c.body[k]); if (!Number.isFinite(n) || n < 0 || n > max) fail(400, 'BAD_AMOUNT'); SETTINGS[k] = n; saveSetting(k, String(n)); }
   if (c.body.supportUrl !== undefined) { const u = String(c.body.supportUrl).trim(); if (u && !/^https:\/\/t\.me\/[A-Za-z0-9_+\/-]{2,}$/i.test(u)) fail(400, 'BAD_URL'); SETTINGS.supportUrl = u; saveSetting('supportUrl', u); }
   if (c.body.payEtaH !== undefined) { const n = c.body.payEtaH; if (!Number.isSafeInteger(n) || n < 0 || n > 720) fail(400, 'BAD_AMOUNT'); SETTINGS.payEtaH = n; saveSetting('payEtaH', n); }
   if (c.body.faq !== undefined) { if (!Array.isArray(c.body.faq) || c.body.faq.length > 30) fail(400, 'BAD_AMOUNT'); SETTINGS.faq = sanitizeFaq(c.body.faq); saveSetting('faq', JSON.stringify(SETTINGS.faq)); }
