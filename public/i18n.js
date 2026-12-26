@@ -279,3 +279,8 @@ Object.assign(window.I18N.en, {"partnerClaim": "✅ Claim reward", "partnerGot":
 Object.assign(window.I18N.fa, {"partnerClaim": "✅ دریافت پاداش", "partnerGot": "🎉 پاداش دریافت شد"});
 Object.assign(window.I18N.ar, {"partnerClaim": "✅ استلام المكافأة", "partnerGot": "🎉 تم استلام المكافأة"});
 Object.assign(window.I18N.ru, {"partnerClaim": "✅ Получить награду", "partnerGot": "🎉 Награда получена"});
+
+Object.assign(window.I18N.en, {"partnerHint": "⏱ Open the app, stay at least {n} s, then come back to claim.", "partnerNeed": "⏱ Please stay in the partner app at least {n} seconds, then come back."});
+Object.assign(window.I18N.fa, {"partnerHint": "⏱ اپ را باز کنید، حداقل {n} ثانیه در آن بمانید و برگردید تا پاداش بگیرید.", "partnerNeed": "⏱ حداقل {n} ثانیه در اپ همکار بمانید و بعد برگردید."});
+Object.assign(window.I18N.ar, {"partnerHint": "⏱ افتح التطبيق وابقَ {n} ثانية على الأقل ثم عد لاستلام المكافأة.", "partnerNeed": "⏱ ابقَ في التطبيق الشريك {n} ثانية على الأقل ثم عد."});
+Object.assign(window.I18N.ru, {"partnerHint": "⏱ Откройте приложение, пробудьте там не менее {n} с и вернитесь за наградой.", "partnerNeed": "⏱ Пробудьте в приложении-партнёре не менее {n} с и вернитесь."});

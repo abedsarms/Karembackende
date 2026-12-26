@@ -186,6 +186,19 @@
       cards[key] = { wrap, limit, name, badge, card, pic, play, claim, guide, msg, type: t.type, n: Number(key.replace(/\D/g, '')) };
     }
   }
+  // time spent OUTSIDE this app after tapping a partner card (persisted: Telegram may close the mini app meanwhile)
+  const PA_KEY = 'carem_pa';
+  const paGet = () => { try { return JSON.parse(localStorage.getItem(PA_KEY) || 'null'); } catch { return null; } };
+  const paSet = (p) => { try { if (p) localStorage.setItem(PA_KEY, JSON.stringify(p)); else localStorage.removeItem(PA_KEY); } catch { /* ignore */ } };
+  function paHide() { const p = paGet(); if (p && !p.hiddenAt) { p.hiddenAt = Date.now(); paSet(p); } }
+  function paShow() { const p = paGet(); if (p && p.hiddenAt) { p.away = (p.away || 0) + Math.max(0, Date.now() - p.hiddenAt); p.hiddenAt = 0; p.beat = Date.now(); paSet(p); } }
+  { // app was closed/killed while away → count the gap since the last heartbeat / hide
+    const p = paGet(); if (p) { const from = p.hiddenAt || p.beat || p.t0; p.away = (p.away || 0) + Math.max(0, Date.now() - from); p.hiddenAt = 0; p.beat = Date.now(); paSet(p); }
+    document.addEventListener('visibilitychange', () => (document.hidden ? paHide() : paShow()));
+    window.addEventListener('pagehide', paHide);
+    if (tg && tg.onEvent) { try { tg.onEvent('deactivated', paHide); tg.onEvent('activated', paShow); } catch { /* ignore */ } }
+    setInterval(() => { if (document.hidden) return; const q2 = paGet(); if (q2 && !q2.hiddenAt) { q2.beat = Date.now(); paSet(q2); } }, 3000);
+  }
   function renderPartners() {
     const list = (S.config && S.config.partners) || []; const box = $('partnersBox'); if (!box) return;
     box.classList.toggle('hidden', !list.length);
@@ -200,11 +213,12 @@
       if (p.reward > 0 && p.st !== 2) { const bd = el('span', 'reward-badge' + (p.rewardType === 'coins' ? ' coin' : '')); bd.textContent = (p.rewardType === 'coins' ? '🪙 ' + p.reward : '⭐ ' + fmt(p.reward)); b.append(bd); }
       else if (p.st === 2) b.append(el('span', 'partner-done', '✅'));
       b.append(el('span', 'ob-go', '›'));
-      b.addEventListener('click', () => { openUrl(p.url); /* open straight away, inside the tap (Telegram can ignore links opened after an await) */ api('/api/partner/' + p.id + '/click', {}).then((r) => { if (r.state) applyState(r.state); }).catch(() => { /* ignore */ }); });
+      b.addEventListener('click', () => { const cur = paGet(); if (p.st !== 2 && !(cur && cur.id === p.id)) paSet({ id: p.id, t0: Date.now(), beat: Date.now(), away: 0, hiddenAt: 0 }); openUrl(p.url); /* open straight away, inside the tap (Telegram can ignore links opened after an await) */ api('/api/partner/' + p.id + '/click', {}).then((r) => { if (r.state) applyState(r.state); }).catch(() => { /* ignore */ }); });
       const wrapP = el('div', 'partner-wrap'); wrapP.append(b);
+      if (p.reward > 0 && p.st !== 2) wrapP.append(el('div', 'hint small partner-hint', tr('partnerHint', { n: p.minSec })));
       if (p.reward > 0 && p.st === 1) {
         const cb = el('button', 'btn-green partner-claim', tr('partnerClaim')); cb.type = 'button';
-        cb.addEventListener('click', async () => { cb.disabled = true; try { const r = await api('/api/partner/' + p.id + '/claim', {}); applyState(r.state); toast(tr('partnerGot')); } catch (e) { toast(errText(e)); cb.disabled = false; } });
+        cb.addEventListener('click', async () => { cb.disabled = true; try { const cur = paGet(); const r = await api('/api/partner/' + p.id + '/claim', { awayMs: cur && cur.id === p.id ? Math.round((cur.away || 0) + (cur.hiddenAt ? Date.now() - cur.hiddenAt : 0)) : 0 }); paSet(null); applyState(r.state); toast(tr('partnerGot')); } catch (e) { toast(['TOO_EARLY', 'NOT_AWAY', 'NOT_VISITED'].includes(e && e.code) ? tr('partnerNeed', { n: p.minSec }) : errText(e)); cb.disabled = false; } });
         wrapP.append(cb);
       }
       host.append(wrapP);

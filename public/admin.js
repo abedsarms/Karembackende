@@ -292,12 +292,14 @@
     const so = mk('ترتیب', '60px', 'ltr'); so.type = 'number'; so.value = '0';
     const rw = mk('پاداش', '70px', 'ltr'); rw.type = 'number'; rw.min = '0'; rw.step = 'any'; rw.value = '0';
     const rt = el('select'); [['stars', '⭐ استارز'], ['coins', '🪙 سکه']].forEach(([v, n]) => { const o = el('option', '', n); o.value = v; rt.append(o); });
+    const ms = mk('حداقل ثانیه', '80px', 'ltr'); ms.type = 'number'; ms.min = '0'; ms.max = '600'; ms.value = '30'; ms.title = 'حداقل ثانیه‌ی ماندن در اپ همکار';
+    const vf = el('select'); [['time', '⏱ تأیید با مدت دور بودن'], ['postback', '🔗 تأیید توسط اپ همکار (postback)']].forEach(([v, n]) => { const o = el('option', '', n); o.value = v; vf.append(o); });
     const pk = imagePicker('');
     const add = btn('➕ افزودن', 'good', async () => {
-      const c = await guard(() => api('/api/admin/partners', { name: nm.value.trim(), desc: ds.value.trim(), url: ur.value.trim(), sort: parseInt(so.value, 10) || 0, reward_type: rt.value, reward_m: rewardM(rw.value, rt.value) })); if (!c) return;
+      const c = await guard(() => api('/api/admin/partners', { name: nm.value.trim(), desc: ds.value.trim(), url: ur.value.trim(), sort: parseInt(so.value, 10) || 0, reward_type: rt.value, reward_m: rewardM(rw.value, rt.value), min_sec: parseInt(ms.value, 10) || 0, verify: vf.value })); if (!c) return;
       await guard(() => applyImage('/api/admin/partners/' + c.id + '/image', pk.state)); toast('اضافه شد', 'good'); loadPartners();
     });
-    const line = el('div', 'filters'); line.append(nm, ds, ur, so, rw, rt, pk.node, add); form.append(line);
+    const line = el('div', 'filters'); line.append(nm, ds, ur, so, rw, rt, ms, vf, pk.node, add); form.append(line);
     const lab = (t, input) => { const l = el('label', 'pa-f'); l.append(el('span', '', t), input); return l; };
     const cards = r.items.map((p) => {
       const n = mk('', '100%'); n.value = p.name; n.maxLength = 40; const d = mk('', '100%'); d.value = p.desc; d.maxLength = 120;
@@ -306,7 +308,17 @@
       const rt2 = el('select'); [['stars', '⭐ استارز'], ['coins', '🪙 سکه']].forEach(([v, nm2]) => { const o = el('option', '', nm2); o.value = v; if (v === p.rewardType) o.selected = true; rt2.append(o); });
       const rwBox = el('span', 'pa-row'); rwBox.append(rw2, rt2);
       const pic = imagePicker(p.img ? '/img/app-' + p.id + '?v=' + p.img : '');
-      const fields = () => ({ name: n.value.trim(), desc: d.value.trim(), url: u.value.trim(), sort: parseInt(s.value, 10) || 0, reward_type: rt2.value, reward_m: rewardM(rw2.value, rt2.value) });
+      const ms2 = mk('', '80px', 'ltr'); ms2.type = 'number'; ms2.min = '0'; ms2.max = '600'; ms2.value = p.minSec;
+      const vf2 = el('select'); [['time', '⏱ مدت دور بودن از CAReM (تقریبی)'], ['postback', '🔗 تأیید توسط اپ همکار (دقیق)']].forEach(([v, nm2]) => { const o = el('option', '', nm2); o.value = v; if (v === p.verify) o.selected = true; vf2.append(o); });
+      const fields = () => ({ name: n.value.trim(), desc: d.value.trim(), url: u.value.trim(), sort: parseInt(s.value, 10) || 0, reward_type: rt2.value, reward_m: rewardM(rw2.value, rt2.value), min_sec: parseInt(ms2.value, 10) || 0, verify: vf2.value });
+      const pbBox = el('div', 'hintbox');
+      if (p.verify === 'postback' && p.secret) {
+        const link = location.origin + '/api/partner-visit?secret=' + p.secret + '&uid={user_id}&secs={seconds}';
+        const code = el('code', '', link); code.style.cssText = 'display:block;direction:ltr;word-break:break-all;margin:4px 0';
+        pbBox.append('این آدرس را اپ/بک‌اند همکار صدا بزند (GET) وقتی کاربر (آیدی تلگرام = uid) به‌اندازه‌ی secs ثانیه در اپ ماند. آدرس مخفی است؛ در جایی عمومی منتشرش نکنید. ', code,
+          btn('📋 کپی', '', async () => { try { await navigator.clipboard.writeText(link); toast('کپی شد', 'good'); } catch { prompt('آدرس:', link); } }),
+          btn('🔄 ساخت کلید جدید', '', async () => { if (!confirm('کلید قبلی باطل شود؟')) return; if (await guard(() => api('/api/admin/partners/' + p.id, { regen: true, verify: 'postback' }))) { toast('کلید جدید ساخته شد', 'good'); loadPartners(); } }), el('div', '', 'تأییدهای دریافت‌شده: ' + p.visits));
+      } else pbBox.append('در حالت «مدت دور بودن»، پاداش وقتی داده می‌شود که کاربر حداقل همین چند ثانیه از CAReM بیرون بوده باشد (ثابت نمی‌کند داخل اپ همکار بوده). برای تأیید دقیق، حالت postback را بگذارید و به اپ همکار آدرس تأیید بدهید (فقط اگر اپ خودتان است یا همکار می‌پذیرد).');
       const save = btn('💾 ذخیره', 'good', async () => {
         if (!(await guard(() => api('/api/admin/partners/' + p.id, { ...fields(), enabled: p.enabled })))) return;
         await guard(() => applyImage('/api/admin/partners/' + p.id + '/image', pic.state)); toast('ذخیره شد', 'good'); loadPartners();
@@ -316,7 +328,7 @@
       const card = el('div', 'pa-card' + (p.enabled ? '' : ' off'));
       const head = el('div', 'pa-head'); head.append(el('b', '', p.name), tag(p.enabled ? 'نمایش داده می‌شود' : 'مخفی', p.enabled ? 'good' : ''), num('کلیک ' + p.clicks + ' / دریافت ' + p.claimed, 'gold'));
       const acts = el('div', 'pa-acts'); acts.append(save, vis, del);
-      card.append(head, lab('نام', n), lab('توضیح', d), lab('لینک', u), lab('ترتیب', s), lab('پاداش (یک‌بار برای هر کاربر؛ ۰ = بدون پاداش)', rwBox), lab('تصویر', pic.node), acts);
+      card.append(head, lab('نام', n), lab('توضیح', d), lab('لینک', u), lab('ترتیب', s), lab('پاداش (یک‌بار برای هر کاربر؛ ۰ = بدون پاداش)', rwBox), lab('حداقل ثانیه‌ی ماندن در اپ همکار', ms2), lab('روش تأیید', vf2), pbBox, lab('تصویر', pic.node), acts);
       return card;
     });
     const list = el('div', 'pa-list'); if (cards.length) list.append(...cards); else list.append(el('div', 'empty', 'هنوز اپی اضافه نشده است.'));
