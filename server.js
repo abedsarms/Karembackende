@@ -234,6 +234,7 @@ addColumn('tasks', 'order_done_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('tasks', 'order_final', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('partner_apps', 'reward', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('partner_apps', 'reward_type', "TEXT NOT NULL DEFAULT 'stars'");
+addColumn('tasks', 'owner_tg', 'INTEGER NOT NULL DEFAULT 0'); // Telegram id of the channel owner (sees the order inside the mini app)
 addColumn('tasks', 'title', "TEXT NOT NULL DEFAULT ''");
 addColumn('tasks', 'descr', "TEXT NOT NULL DEFAULT ''");
 addColumn('partner_apps', 'min_sec', 'INTEGER NOT NULL DEFAULT 30');
@@ -335,7 +336,7 @@ function loadTasks() {
   }
   for (const k of Object.keys(TASKS)) delete TASKS[k];
   for (const r of q('SELECT * FROM tasks ORDER BY type, sort, key').all()) {
-    TASKS[r.key] = { type: r.type, reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', url: r.url, channel: r.channel, click: !!r.click, postback: !!r.postback, enabled: !!r.enabled, maxCount: r.max_count || 0, windowH: r.window_h || 0, orderTarget: r.order_target || 0, orderPrice: r.order_price || 0, orderPaid: r.order_paid || 0, orderOwner: r.order_owner || '', orderToken: r.order_token || '', orderStay: r.order_stay || 0, orderDoneAt: r.order_done_at || 0, orderFinal: !!r.order_final, title: r.title || '', descr: r.descr || '' };
+    TASKS[r.key] = { type: r.type, reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', url: r.url, channel: r.channel, click: !!r.click, postback: !!r.postback, enabled: !!r.enabled, maxCount: r.max_count || 0, windowH: r.window_h || 0, orderTarget: r.order_target || 0, orderPrice: r.order_price || 0, orderPaid: r.order_paid || 0, orderOwner: r.order_owner || '', orderToken: r.order_token || '', orderStay: r.order_stay || 0, orderDoneAt: r.order_done_at || 0, orderFinal: !!r.order_final, title: r.title || '', descr: r.descr || '', ownerTg: r.owner_tg || 0 };
   }
   const st = Object.fromEntries(q('SELECT key, value FROM settings').all().map((r) => [r.key, r.value]));
   if (st.spinAdUrl !== undefined) SETTINGS.spinAdUrl = st.spinAdUrl;
@@ -576,7 +577,8 @@ function buildState(uid) {
     withdrawals: wd,
     captchaRequired: u.claims_since_captcha >= RULES.captchaEvery,
     config: {
-      partners: q('SELECT * FROM partner_apps WHERE enabled=1 ORDER BY sort, id').all().filter((r) => !(RULES.hideDoneH > 0 && q('SELECT 1 FROM partner_claims WHERE user_id=? AND partner_id=? AND claimed_at>0 AND ?-claimed_at>=?').get(uid, r.id, t, RULES.hideDoneH * H))).map((r) => { const cl = q('SELECT clicked_at, claimed_at FROM partner_claims WHERE user_id=? AND partner_id=?').get(uid, r.id); return { id: r.id, name: r.name, desc: r.descr, url: r.url, img: imgVer('app-' + r.id), reward: r.reward, minSec: r.min_sec, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', st: cl ? (cl.claimed_at ? 2 : 1) : 0, at: cl ? cl.clicked_at : 0 }; }), waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq },
+      partners: q('SELECT * FROM partner_apps WHERE enabled=1 ORDER BY sort, id').all()
+      .map((r) => { const cl = q('SELECT clicked_at, claimed_at FROM partner_claims WHERE user_id=? AND partner_id=?').get(uid, r.id); return { id: r.id, name: r.name, desc: r.descr, url: r.url, img: imgVer('app-' + r.id), reward: r.reward, minSec: r.min_sec, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', st: cl ? (cl.claimed_at ? 2 : 1) : 0, at: cl ? cl.clicked_at : 0, hidden: !!(cl && cl.claimed_at && RULES.hideDoneH > 0 && t - cl.claimed_at >= RULES.hideDoneH * H) }; }), waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq },
       order: SETTINGS.orderIntro || SETTINGS.orderPrices || SETTINGS.orderUnit > 0 ? { unit: SETTINGS.orderUnit, min: SETTINGS.orderMin, intro: SETTINGS.orderIntro, prices: SETTINGS.orderPrices.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 12), url: SETTINGS.orderUrl || SETTINGS.supportUrl } : null, notifAvail: NOTIF.on, minWithdraw: RULES.minWithdraw, payout: { gift: PAYOUT.on.gift, balance: PAYOUT.on.balance, crypto: PAYOUT.on.crypto, rate: PAYOUT.rate, minUsd: PAYOUT.minUsd, nets: Object.keys(CRYPTO_NETS) }, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
       captchaReward: RULES.captchaReward, spinWaitSec: RULES.spinWaitSec, refAdsNeeded: RULES.refAdsNeeded, refBonus: RULES.refBonus, refPct: RULES.refPct,
       prizes: RULES.leaguePrizes, dev: cfg.devMode,
@@ -1238,9 +1240,9 @@ function finishStay(key) {
 }
 const persistTask = (key) => {
   const d = TASKS[key];
-  q(`INSERT INTO tasks(key,type,reward,url,channel,click,postback,enabled,sort,updated_at,reward_type,max_count,window_h,order_target,order_price,order_paid,order_owner,order_token,order_stay,order_done_at,order_final,title,descr) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-     ON CONFLICT(key) DO UPDATE SET order_target=excluded.order_target,order_price=excluded.order_price,order_paid=excluded.order_paid,order_owner=excluded.order_owner,order_token=excluded.order_token,order_stay=excluded.order_stay,order_done_at=excluded.order_done_at,order_final=excluded.order_final,title=excluded.title,descr=excluded.descr,max_count=excluded.max_count,window_h=excluded.window_h,reward=excluded.reward,reward_type=excluded.reward_type,url=excluded.url,channel=excluded.channel,click=excluded.click,postback=excluded.postback,enabled=excluded.enabled,updated_at=excluded.updated_at`)
-    .run(key, d.type, d.reward, d.url, d.channel, d.click ? 1 : 0, d.postback ? 1 : 0, d.enabled ? 1 : 0, Number(key.replace(/\D/g, '')) || 0, now(), d.rewardType === 'coins' ? 'coins' : 'stars', d.maxCount || 0, d.windowH || 0, d.orderTarget || 0, d.orderPrice || 0, d.orderPaid || 0, d.orderOwner || '', d.orderToken || '', d.orderStay || 0, d.orderDoneAt || 0, d.orderFinal ? 1 : 0, d.title || '', d.descr || '');
+  q(`INSERT INTO tasks(key,type,reward,url,channel,click,postback,enabled,sort,updated_at,reward_type,max_count,window_h,order_target,order_price,order_paid,order_owner,order_token,order_stay,order_done_at,order_final,title,descr,owner_tg) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(key) DO UPDATE SET order_target=excluded.order_target,order_price=excluded.order_price,order_paid=excluded.order_paid,order_owner=excluded.order_owner,order_token=excluded.order_token,order_stay=excluded.order_stay,order_done_at=excluded.order_done_at,order_final=excluded.order_final,title=excluded.title,descr=excluded.descr,owner_tg=excluded.owner_tg,max_count=excluded.max_count,window_h=excluded.window_h,reward=excluded.reward,reward_type=excluded.reward_type,url=excluded.url,channel=excluded.channel,click=excluded.click,postback=excluded.postback,enabled=excluded.enabled,updated_at=excluded.updated_at`)
+    .run(key, d.type, d.reward, d.url, d.channel, d.click ? 1 : 0, d.postback ? 1 : 0, d.enabled ? 1 : 0, Number(key.replace(/\D/g, '')) || 0, now(), d.rewardType === 'coins' ? 'coins' : 'stars', d.maxCount || 0, d.windowH || 0, d.orderTarget || 0, d.orderPrice || 0, d.orderPaid || 0, d.orderOwner || '', d.orderToken || '', d.orderStay || 0, d.orderDoneAt || 0, d.orderFinal ? 1 : 0, d.title || '', d.descr || '', d.ownerTg || 0);
 };
 function tadsHookUrl(req) {
   if (!TADS.secret) { TADS.secret = crypto.randomBytes(16).toString('hex'); saveSetting('tadsSecret', TADS.secret); }
@@ -1251,9 +1253,13 @@ function tadsHookUrl(req) {
 H_.orderPublic = (c) => {
   const ent = Object.entries(TASKS).find(([, d]) => d.type === 'sub' && d.orderToken && safeEq(d.orderToken, c.params.token));
   if (!ent) fail(404, 'NOT_FOUND');
-  const [key, d] = ent; const done = orderProgress(key, d);
+  return orderInfo(...ent);
+};
+const orderInfo = (key, d) => {
+  const done = orderProgress(key, d);
   return { channel: d.channel, target: d.orderTarget, done: Math.min(done, d.orderTarget || done), active: d.enabled && !(d.orderTarget && done >= d.orderTarget), complete: !!d.orderTarget && done >= d.orderTarget, stayHours: d.orderStay || 0, stayEndsAt: d.orderStay > 0 && d.orderDoneAt ? d.orderDoneAt + d.orderStay * H : 0, stayFinal: !!d.orderFinal, at: now() };
 };
+H_.myChannelOrders = (c) => ({ items: Object.entries(TASKS).filter(([, d]) => d.type === 'sub' && d.ownerTg && d.ownerTg === c.user.id).map(([k, d]) => orderInfo(k, d)) });
 H_.adminTasks = (c) => {
   const t = now();
   const claims = Object.fromEntries(q("SELECT ref, COUNT(*) n, COALESCE(SUM(amount),0) paid, COALESCE(SUM(CASE WHEN created_at>? THEN 1 ELSE 0 END),0) n24 FROM ledger WHERE kind IN ('ad','sub') GROUP BY ref").all(t - 24 * H).map((r) => [r.ref, r]));
@@ -1262,10 +1268,11 @@ H_.adminTasks = (c) => {
   const coinClaims = Object.fromEntries(q("SELECT ref, COUNT(*) n, COALESCE(SUM(amount),0) paid, COALESCE(SUM(CASE WHEN created_at>? THEN 1 ELSE 0 END),0) n24 FROM coin_ledger WHERE kind IN ('ad','sub') GROUP BY ref").all(t - 24 * H).map((r) => [r.ref, r]));
   Object.assign(claims, coinClaims); // coin ads are tracked in coin_ledger (key names never collide with star ads)
   const items = Object.entries(TASKS).map(([key, d]) => ({
-    key, ...d, claims: (claims[key] || {}).n || 0, claims24: (claims[key] || {}).n24 || 0, paid: (claims[key] || {}).paid || 0,
+    key, ...d, ownerTgName: d.ownerTg ? (() => { const o = q('SELECT username, first_name FROM users WHERE id=?').get(d.ownerTg); return o ? (o.username ? '@' + o.username : o.first_name || '') : ''; })() : '', claims: (claims[key] || {}).n || 0, claims24: (claims[key] || {}).n24 || 0, paid: (claims[key] || {}).paid || 0,
     orderDone: d.type === 'sub' ? orderDone(key) : 0, orderKept: d.type === 'sub' && d.orderStay > 0 ? orderKept(key) : 0, sessions24: (sess[key] || {}).n || 0, clicks24: (sess[key] || {}).c || 0, subscribed: subs[key] || 0, img: d.type === 'sub' ? imgVer('task-' + key) : 0,
   }));
   return {
+    botLink: cfg.botUsername ? `https://t.me/${cfg.botUsername}?startapp=o_` : '',
     items, settings: { spinAdUrl: SETTINGS.spinAdUrl, subRecheckMin: Math.round(RULES.subRecheckSec / 60), perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), hideDoneH: RULES.hideDoneH, payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
       adsg: { ...ADSG }, notif: { ...NOTIF, stat: NSTAT }, streak: { ...STREAK }, orderUrl: SETTINGS.orderUrl, orderIntro: SETTINGS.orderIntro, orderPrices: SETTINGS.orderPrices, orderUnit: SETTINGS.orderUnit, orderMin: SETTINGS.orderMin, supportUrl: SETTINGS.supportUrl, payEtaH: SETTINGS.payEtaH, faq: SETTINGS.faq, tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
     postbackTemplate: cfg.postbackSecret ? `${baseUrl(c.req)}/api/postback?secret=${cfg.postbackSecret}&sid={sid}` : '',
@@ -1283,6 +1290,12 @@ function readTaskFields(b, cur) {
     if (!Number.isSafeInteger(b.reward_m) || b.reward_m < 1 || b.reward_m > (coins ? 10000 : 1e7)) fail(400, 'BAD_AMOUNT'); out.reward = b.reward_m;
   }
   if (b.url !== undefined) { const u = String(b.url).trim(); if (u && !isHttps(u)) fail(400, 'BAD_URL'); out.url = u; }
+  if (b.ownerTg !== undefined) { // numeric Telegram id, or @username of someone who has already opened the app
+    const v = String(b.ownerTg).trim().replace(/^@/, '');
+    if (!v) out.ownerTg = 0;
+    else if (/^\d{1,15}$/.test(v)) out.ownerTg = +v;
+    else { const r = q('SELECT id FROM users WHERE lower(username)=lower(?)').get(v); if (!r) fail(404, 'USER_NOT_FOUND'); out.ownerTg = r.id; }
+  }
   if (b.title !== undefined) out.title = String(b.title).trim().slice(0, 40);
   if (b.descr !== undefined) out.descr = String(b.descr).trim().slice(0, 160);
   if (b.enabled !== undefined) { out.enabled = !!b.enabled; if (out.enabled) { out.orderDoneAt = 0; out.orderFinal = false; } } // switching a task on by hand restarts its stay window
@@ -1314,7 +1327,7 @@ H_.adminTaskCreate = (c) => tx(() => {
     if (Object.values(TASKS).some((d) => d.type === 'sub' && d.channel.toLowerCase() === channel.toLowerCase())) fail(409, 'DUPLICATE');
     if (!isHttps(String(c.body.url || '').trim())) fail(400, 'BAD_URL');
   }
-  const base = { type, reward: 0, rewardType: 'stars', url: '', channel, click: false, postback: false, enabled: true, maxCount: 0, windowH: 0, orderTarget: 0, orderPrice: 0, orderPaid: 0, orderOwner: '', orderToken: '', orderStay: 0, orderDoneAt: 0, orderFinal: false, title: '', descr: '' };
+  const base = { type, reward: 0, rewardType: 'stars', url: '', channel, click: false, postback: false, enabled: true, maxCount: 0, windowH: 0, orderTarget: 0, orderPrice: 0, orderPaid: 0, orderOwner: '', orderToken: '', orderStay: 0, orderDoneAt: 0, orderFinal: false, title: '', descr: '', ownerTg: 0 };
   if (c.body.reward_m === undefined) fail(400, 'BAD_AMOUNT');
   const d = readTaskFields(c.body, base);
   const used = [...Object.keys(TASKS), ...q('SELECT DISTINCT task FROM task_limits WHERE task LIKE ?').all(type + '%').map((r) => r.task)];
@@ -1688,6 +1701,7 @@ const ROUTES = [
   ['POST', /^\/api\/withdraw$/, H_.withdraw, 'user'],
   ['POST', /^\/api\/ad-order$/, H_.adOrderCreate, 'user'],
   ['GET', /^\/api\/ad-orders$/, H_.adOrderList, 'user'],
+  ['GET', /^\/api\/my-channel-orders$/, H_.myChannelOrders, 'user'],
   ['GET', /^\/api\/admin\/ad-orders$/, H_.adminAdOrders, 'admin'],
   ['POST', /^\/api\/admin\/ad-orders\/(?<id>\d+)$/, H_.adminAdOrderUpdate, 'admin'],
   ['GET', /^\/api\/league$/, H_.league, 'user'],
