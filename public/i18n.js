@@ -284,3 +284,8 @@ Object.assign(window.I18N.en, {"partnerHint": "⏱ Open the app, stay at least {
 Object.assign(window.I18N.fa, {"partnerHint": "⏱ اپ را باز کنید، حداقل {n} ثانیه در آن بمانید و برگردید تا پاداش بگیرید.", "partnerNeed": "⏱ حداقل {n} ثانیه در اپ همکار بمانید و بعد برگردید."});
 Object.assign(window.I18N.ar, {"partnerHint": "⏱ افتح التطبيق وابقَ {n} ثانية على الأقل ثم عد لاستلام المكافأة.", "partnerNeed": "⏱ ابقَ في التطبيق الشريك {n} ثانية على الأقل ثم عد."});
 Object.assign(window.I18N.ru, {"partnerHint": "⏱ Откройте приложение, пробудьте там не менее {n} с и вернитесь за наградой.", "partnerNeed": "⏱ Пробудьте в приложении-партнёре не менее {n} с и вернитесь."});
+
+Object.assign(window.I18N.en, {"tabPartners": "🤝 Apps"});
+Object.assign(window.I18N.fa, {"tabPartners": "🤝 اپ‌ها"});
+Object.assign(window.I18N.ar, {"tabPartners": "🤝 تطبيقات"});
+Object.assign(window.I18N.ru, {"tabPartners": "🤝 Приложения"});

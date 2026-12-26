@@ -201,7 +201,7 @@
   }
   function renderPartners() {
     const list = (S.config && S.config.partners) || []; const box = $('partnersBox'); if (!box) return;
-    box.classList.toggle('hidden', !list.length);
+    const tb = $('partnersTab'); if (tb) { tb.classList.toggle('hidden', !list.length); if (!list.length && tb.classList.contains('active')) document.querySelector('.section-toggle-btn[data-sec="ads"]').click(); }
     const sig = JSON.stringify(list); if (box.dataset.sig === sig) return; box.dataset.sig = sig;
     const host = $('partnersList'); host.replaceChildren();
     for (const p of list) {
@@ -229,14 +229,14 @@
   function refreshCard(key) {
     const c = cards[key]; if (!c || !S) return;
     const t = S.tasks[key]; const u = ui[key] || {}; const now = srvNow();
-    c.name.textContent = tr(c.type === 'ad' ? 'adName' : 'subName', { n: c.n });
+    c.name.textContent = c.type === 'sub' && t.title ? t.title : tr(c.type === 'ad' ? 'adName' : 'subName', { n: c.n });
     if (c.imgV !== (t.img || 0)) { c.imgV = t.img || 0; if (c.imgV) { c.pic.src = '/img/task-' + key + '?v=' + c.imgV; c.pic.classList.remove('hidden'); } else { c.pic.removeAttribute('src'); c.pic.classList.add('hidden'); } }
     const coins = t.rewardType === 'coins'; const sig = (coins ? 'c' : 's') + t.reward;
     if (c.badgeSig !== sig) { // reward badge: ⭐ for star tasks, coin icon + teal frame for coin tasks
       c.badgeSig = sig; c.badge.replaceChildren(); c.badge.classList.toggle('coin', coins); c.card.classList.toggle('coin-card', coins);
       if (coins && window.LotteryArt) { c.badge.append(LotteryArt.coin(16), document.createTextNode(String(t.reward))); } else c.badge.textContent = '⭐ ' + fmt(t.reward);
     }
-    c.guide.textContent = tr(c.type === 'ad' ? (t.click ? 'guideAdClick' : 'guideAd') : 'guideSub') + (c.type === 'sub' && t.stay > 0 ? ' ' + tr('guideStay', { d: t.stay }) : '');
+    c.guide.textContent = (c.type === 'sub' && t.desc ? t.desc + '\n' : '') + tr(c.type === 'ad' ? (t.click ? 'guideAdClick' : 'guideAd') : 'guideSub') + (c.type === 'sub' && t.stay > 0 ? ' ' + tr('guideStay', { d: t.stay }) : '');
     const limited = c.type === 'ad' && t.resetAt > now;
     // limit label
     if (c.type === 'ad') {

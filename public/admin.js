@@ -423,6 +423,11 @@
       winh = el('input'); winh.type = 'number'; winh.min = '0'; winh.max = '720'; winh.dir = 'ltr'; winh.value = t ? t.windowH : 0; winh.placeholder = '0';
       field(`ساعت استراحت بعد از رسیدن به سقف (۰ = پیش‌فرض عمومی: ${adsData ? adsData.settings.windowH : ''})`, winh);
     } else form.append(el('div', 'hintbox', 'تسک عضویت برای هر کاربر فقط یک‌بار قابل انجام است (سقف روزانه ندارد).'));
+    let fTitle = null; let fDesc = null;
+    if (isSub) {
+      fTitle = field('نام نمایشی کانال در اپ (اختیاری؛ خالی = «کانال ۱» و ...)', el('input')); fTitle.value = (t && t.title) || ''; fTitle.maxLength = 40;
+      fDesc = field('توضیح کوتاه (اختیاری، زیر نام کانال نمایش داده می‌شود)', el('input')); fDesc.value = (t && t.descr) || ''; fDesc.maxLength = 160;
+    }
     let oT = null; let oP = null; let oO = null; let oPaid = null; let oStay = null; let oRegen = null;
     if (isSub) { // channel order (campaign sold to a channel owner)
       form.append(el('div', 'hintbox', '📦 سفارش عضو (اختیاری): اگر هدف تعیین کنید، با رسیدن به آن تسک خودکار خاموش می‌شود و به شما پیام می‌آید.'));
@@ -447,7 +452,7 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); const coins = rtype.value === 'coins'; const m = coins ? Math.round(parseFloat(reward.value)) : Math.round(parseFloat(reward.value) * 1000);
       const b = { reward_type: rtype.value, reward_m: m, url: url.value.trim(), enabled: enabled.checked };
-      if (isSub) { b.orderTarget = parseInt(oT.value, 10) || 0; b.orderStay = parseInt(oStay.value, 10) || 0; b.orderPrice = parseFloat(oP.value) || 0; b.orderPaid = parseFloat(oPaid.value) || 0; b.orderOwner = oO.value.trim(); if (oRegen && oRegen.checked) b.orderRegen = true; }
+      if (isSub) { b.title = fTitle.value.trim(); b.descr = fDesc.value.trim(); b.orderTarget = parseInt(oT.value, 10) || 0; b.orderStay = parseInt(oStay.value, 10) || 0; b.orderPrice = parseFloat(oP.value) || 0; b.orderPaid = parseFloat(oPaid.value) || 0; b.orderOwner = oO.value.trim(); if (oRegen && oRegen.checked) b.orderRegen = true; }
       if (!isSub) { b.click = click.checked; b.postback = postback.checked; b.maxCount = parseInt(maxc.value, 10) || 0; b.windowH = parseInt(winh.value, 10) || 0; }
       if (isNew) { b.type = type; if (isSub) b.channel = channel.value.trim(); } else if (isSub && !t.channel) b.channel = channel.value.trim();
       const sv = await guard(() => api(isNew ? '/api/admin/tasks' : '/api/admin/tasks/' + t.key, b));

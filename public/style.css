@@ -975,3 +975,5 @@ body.loading .container, body.loading .bottom-nav { visibility: hidden; }
 .partner-wrap .partner-card { margin: 0; }
 .partner-claim { margin-top: 6px; width: 100%; }
 .partner-done { font-size: 18px; }
+
+.task-guide { white-space: pre-line; }
