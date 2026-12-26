@@ -185,6 +185,17 @@
     const f2 = el('form', 'form-row'); const msg = el('input'); msg.placeholder = 'متن پیام…'; msg.maxLength = 500; msg.required = true; const sb = el('button', 'btn small', 'ارسال'); sb.type = 'submit'; f2.append(msg, sb);
     f2.addEventListener('submit', async (e) => { e.preventDefault(); const r = await guard(() => api(`/api/admin/users/${id}/message`, { text: msg.value })); if (r) { toast(r.ok ? 'ارسال شد' : 'ارسال نشد (کاربر بات را بلاک کرده؟)', r.ok ? 'good' : 'bad'); if (r.ok) msg.value = ''; } });
     body.append(f2);
+    body.append(el('h2', '', 'ارسال پیام از طرف پشتیبانی'));
+    const f3 = el('form', 'form-row'); const smsg = el('input'); smsg.placeholder = 'متن پیام پشتیبانی…'; smsg.maxLength = 1000; smsg.required = true; const sb2 = el('button', 'btn small', 'ارسال'); sb2.type = 'submit'; f3.append(smsg, sb2);
+    f3.addEventListener('submit', async (e) => { e.preventDefault(); const r = await guard(() => api(`/api/admin/users/${id}/support-message`, { text: smsg.value })); if (r) { toast(r.ok ? 'ارسال شد' : 'ارسال نشد (کاربر بات را بلاک کرده یا هنوز شروع نکرده)', r.ok ? 'good' : 'bad'); if (r.ok) smsg.value = ''; } });
+    body.append(f3);
+    { // direct chat: public @username link, otherwise the tg:// profile link (works only if the account allows it)
+      const chat = el('a', 'btn small'); chat.textContent = '💬 چت با کاربر'; chat.target = '_blank'; chat.rel = 'noopener';
+      chat.href = u.username ? 'https://t.me/' + u.username : 'tg://user?id=' + u.id;
+      if (u.username) chat.addEventListener('click', (e) => { const w = window.Telegram && window.Telegram.WebApp; if (w && w.openTelegramLink) { e.preventDefault(); w.openTelegramLink(chat.href); } });
+      body.append(chat);
+      if (!u.username) body.append(el('div', 'hintbox', 'این کاربر username ندارد؛ لینک با آیدی عددی ممکن است در بعضی حساب‌ها باز نشود.'));
+    }
 
     const open = (rowsUsers) => (i) => openUser(rowsUsers[i].id);
     if (d.sameDevice.length || d.sameIp.length) {
@@ -354,7 +365,7 @@
     $('subsSummary').textContent = tot.rev || tot.got ? `💰 درآمد سفارش‌ها: ${usd(tot.rev)}${fmtFx(tot.rev)}\nدریافت‌شده: ${usd(tot.got)}${fmtFx(tot.got)} · مانده طلب: ${usd(tot.rev - tot.got)}${fmtFx(tot.rev - tot.got)}` : '';
     $('subsTable').replaceChildren(table(['#', 'وضعیت', 'پاداش', 'کانال', 'سفارش (انجام/هدف)', 'درآمد', 'مانده طلب', 'صاحب کانال', 'عضو فعلی', 'پرداختی'],
       subs.map((t) => [num(t.key), state(t), num(rewardTxt(t), 'gold'), num(t.channel), num((t.orderTarget ? `${got(t)} / ${t.orderTarget}` : String(got(t))) + (t.orderStay > 0 ? ` 🕒${t.orderStay}d` + (t.orderFinal ? ' ✔' : '') : '')), num(rev(t) ? usd(rev(t)) + fmtFx(rev(t)) : '—'), num(t.orderPrice ? usd(rev(t) - (t.orderPaid || 0)) : '—'), t.orderOwner || '—', num(String(t.subscribed)), num(t.rewardType === 'coins' ? t.paid + ' 🪙' : stars(t.paid))]), (i) => openTask(subs[i])));
-    $('setLimit').value = r.settings.perTaskLimit; $('setRecheck').value = r.settings.subRecheckMin; $('setWindow').value = r.settings.windowH; $('setSpinAd').value = r.settings.spinAdUrl || ''; $('setPayStars').value = r.settings.payUrlStars || '{profile}'; $('setPayGift').value = r.settings.payUrlGift || '{profile}';
+    $('setLimit').value = r.settings.perTaskLimit; $('setRecheck').value = r.settings.subRecheckMin; $('setHideDone').value = r.settings.hideDoneH; $('setWindow').value = r.settings.windowH; $('setSpinAd').value = r.settings.spinAdUrl || ''; $('setPayStars').value = r.settings.payUrlStars || '{profile}'; $('setPayGift').value = r.settings.payUrlGift || '{profile}';
     { const a = r.settings.adsg; $('setAdsgOn').checked = a.on; $('setAdsgId').value = a.id; $('setAdsgType').value = a.rtype; $('setAdsgReward').value = a.rtype === 'stars' ? a.reward / 1000 : a.reward; $('setAdsgCooldown').value = a.cooldownSec; $('setAdsgDaily').value = a.daily; $('setAdsgMin').value = a.minWatchSec; $('setAdsgDebug').checked = a.debug; }
     $('setTadsId').value = r.settings.tadsId || ''; $('setTadsCoins').value = r.settings.tadsCoins; $('setTadsCooldown').value = r.settings.tadsCooldown; $('setTadsDaily').value = r.settings.tadsDaily; $('setTadsHook').value = r.settings.tadsHookUrl || ''; $('setTadsDebug').checked = !!r.settings.tadsDebug; $('setTadsTest').checked = !!r.settings.tadsTest; $('setOnGift').checked = !!r.settings.payGift; $('setOnBalance').checked = !!r.settings.payBalance; $('setOnCrypto').checked = !!r.settings.payCrypto; $('setCryptoRate').value = r.settings.cryptoRate; $('setCryptoMin').value = r.settings.cryptoMinUsd; $('setSupport').value = r.settings.supportUrl || ''; $('setOrderUrl').value = r.settings.orderUrl || ''; $('setOrderIntro').value = r.settings.orderIntro || ''; $('setOrderPrices').value = r.settings.orderPrices || ''; $('setOrderUnit').value = r.settings.orderUnit; $('setOrderMin').value = r.settings.orderMin; rates = r.settings; { const n = r.settings.notif, sk = r.settings.streak; $('setNotifOn').checked = n.on; $('setNotifDaily').checked = n.daily; $('setNotifRisk').checked = n.risk; $('setNotifAdRest').checked = n.adRest; $('setNotifNewSub').checked = n.newSub; $('setNotifMax').value = n.maxPerDay; $('notifStat').textContent = `ارسال‌شده از آخرین راه‌اندازی سرور — روزانه: ${n.stat.daily}، زنجیره: ${n.stat.risk}، استراحت تبلیغ: ${n.stat.adRest}، تسک جدید: ${n.stat.newSub}، مسدودکنندگان ربات: ${n.stat.blocked}`; $('setStreakOn').checked = sk.on; $('setStreakBonuses').value = sk.bonuses.map((x) => x / 1000).join(', '); $('setStreakMarks').value = sk.marks.join(', '); } $('setEta').value = r.settings.payEtaH; $('setFaq').value = (r.settings.faq || []).map((x) => x.q + '\n' + x.a).join('\n---\n');
     $('adsHint').textContent = 'برای ویرایش، روی هر ردیف کلیک کنید. تغییرات تا حدود یک دقیقه بعد در مینی‌اپ کاربران اعمال می‌شود. تسک غیرفعال برای کاربران مخفی می‌شود.';
@@ -364,7 +375,7 @@
   // each settings form saves only its own section
   const csv = (id) => $(id).value.split(/[,،\s]+/).filter(Boolean);
   const SEC = {
-    fLimits: () => ({ subRecheckMin: parseInt($('setRecheck').value, 10), perTaskLimit: parseInt($('setLimit').value, 10), windowH: parseInt($('setWindow').value, 10), spinAdUrl: $('setSpinAd').value.trim() }),
+    fLimits: () => ({ hideDoneH: parseInt($('setHideDone').value, 10), subRecheckMin: parseInt($('setRecheck').value, 10), perTaskLimit: parseInt($('setLimit').value, 10), windowH: parseInt($('setWindow').value, 10), spinAdUrl: $('setSpinAd').value.trim() }),
     fPay: () => ({ payUrlStars: $('setPayStars').value.trim(), payUrlGift: $('setPayGift').value.trim(), payGift: $('setOnGift').checked, payBalance: $('setOnBalance').checked, payCrypto: $('setOnCrypto').checked, cryptoRate: parseFloat($('setCryptoRate').value) || 0.01, cryptoMinUsd: parseFloat($('setCryptoMin').value) || 0 }),
     fAdsg: () => ({ adsgOn: $('setAdsgOn').checked, adsgId: $('setAdsgId').value.trim(), adsgType: $('setAdsgType').value, adsgReward: $('setAdsgType').value === 'stars' ? Math.round((parseFloat($('setAdsgReward').value) || 0) * 1000) : Math.round(parseFloat($('setAdsgReward').value) || 0), adsgCooldown: parseInt($('setAdsgCooldown').value, 10) || 0, adsgDaily: parseInt($('setAdsgDaily').value, 10) || 0, adsgMinWatch: parseInt($('setAdsgMin').value, 10) || 0, adsgDebug: $('setAdsgDebug').checked }),
     fTads: () => ({ tadsId: $('setTadsId').value.trim(), tadsDebug: $('setTadsDebug').checked, tadsTest: $('setTadsTest').checked, tadsCoins: parseInt($('setTadsCoins').value, 10) || 0, tadsCooldown: parseInt($('setTadsCooldown').value, 10) || 0, tadsDaily: parseInt($('setTadsDaily').value, 10) || 0 }),
@@ -433,7 +444,7 @@
       form.append(el('div', 'hintbox', '📦 سفارش عضو (اختیاری): اگر هدف تعیین کنید، با رسیدن به آن تسک خودکار خاموش می‌شود و به شما پیام می‌آید.'));
       const num = (v, ph) => { const i = el('input'); i.type = 'number'; i.min = '0'; i.dir = 'ltr'; i.value = v || 0; i.placeholder = ph; return i; };
       oT = field('هدف تعداد عضو (۰ = بدون هدف)', num(t && t.orderTarget, '0'));
-      oStay = field('حداقل ماندن اعضا در کانال (روز؛ ۰ = بررسی نشود). با مقدار بیشتر از ۰ فقط اعضای ماندگار به هدف شمرده می‌شوند و اگر کسی برود تسک دوباره باز می‌شود', num(t && t.orderStay, '0'));
+      oStay = field('حداقل ماندن اعضا در کانال (ساعت؛ ۲۴ = یک روز، ۰ = بررسی نشود). با مقدار بیشتر از ۰ فقط اعضای ماندگار به هدف شمرده می‌شوند و اگر کسی برود تسک دوباره باز می‌شود', num(t && t.orderStay, '0'));
       oP = field('قیمت هر عضو (USDT، مثلاً 0.05) — فقط برای محاسبه‌ی درآمد', num(t && t.orderPrice, '0'));
       oPaid = field('مبلغ دریافت‌شده از صاحب کانال تا الان (USDT)', num(t && t.orderPaid, '0'));
       oO = field('صاحب کانال / توضیح (فقط برای شما)', el('input')); oO.value = (t && t.orderOwner) || ''; oO.maxLength = 80;

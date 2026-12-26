@@ -160,6 +160,7 @@
   }
 
   // ───────── task cards ─────────
+  const stayTxt = (h) => (h % 24 === 0 ? tr('stayD', { n: h / 24 }) : tr('stayH', { n: h }));
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   function syncCards() {
     for (const k of Object.keys(cards)) if (!S.tasks[k]) { cards[k].wrap.remove(); delete cards[k]; delete ui[k]; } // task removed / disabled by the admin
@@ -178,12 +179,15 @@
       const guide = el('div', 'task-guide');
       const msg = el('div', 'channel-status-msg'); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
       const pic = el('img', 'task-img hidden'); pic.alt = ''; pic.decoding = 'async'; pic.loading = 'lazy'; pic.addEventListener('error', () => pic.classList.add('hidden'));
-      card.append(pic, head, play, claim, guide, msg);
+      const openB = el('button', 'open-ch hidden'); openB.type = 'button';
+      pic.addEventListener('click', () => { if (pic.src) showPic(pic.src); });
+      card.append(pic, head, play, openB, claim, guide, msg);
       wrap.append(limit, card);
       if (t.type === 'ad') $('home-sec-ads').insertBefore(wrap, $('adsgBox')); else $('home-sec-sub').append(wrap); // the Adsgram / sponsored boxes stay at the end of the Ads section
       play.addEventListener('click', () => startTask(key));
+      openB.addEventListener('click', () => { const u2 = S && S.tasks[key] && S.tasks[key].url; if (u2) openUrl(u2); }); // after completion: just open the channel, no reward
       claim.addEventListener('click', () => claimTask(key));
-      cards[key] = { wrap, limit, name, badge, card, pic, play, claim, guide, msg, type: t.type, n: Number(key.replace(/\D/g, '')) };
+      cards[key] = { wrap, limit, name, badge, card, pic, openB, play, claim, guide, msg, type: t.type, n: Number(key.replace(/\D/g, '')) };
     }
   }
   // time spent OUTSIDE this app after tapping a partner card (persisted: Telegram may close the mini app meanwhile)
@@ -224,6 +228,16 @@
       host.append(wrapP);
     }
   }
+  function updateSubEmpty() {
+    const sec = $('home-sec-sub'); if (!sec) return; let m = $('subEmpty');
+    const subs = Object.values(cards).filter((c) => c.type === 'sub'); const shown = subs.some((c) => !c.wrap.classList.contains('hidden'));
+    if (!m) { m = el('div', 'hint small sub-empty'); m.id = 'subEmpty'; sec.append(m); }
+    m.textContent = tr('noNewTasks'); m.classList.toggle('hidden', shown || !subs.length);
+  }
+  function showPic(src) { // tap a channel image → full-size overlay
+    const ov = el('div', 'pic-overlay'); const im = el('img'); im.src = src; im.alt = ''; ov.append(im);
+    ov.addEventListener('click', () => ov.remove()); document.body.append(ov);
+  }
   function setMsg(key, cls, text) { ui[key] = ui[key] || {}; ui[key].cls = cls; ui[key].msg = text; }
 
   function refreshCard(key) {
@@ -236,8 +250,11 @@
       c.badgeSig = sig; c.badge.replaceChildren(); c.badge.classList.toggle('coin', coins); c.card.classList.toggle('coin-card', coins);
       if (coins && window.LotteryArt) { c.badge.append(LotteryArt.coin(16), document.createTextNode(String(t.reward))); } else c.badge.textContent = '⭐ ' + fmt(t.reward);
     }
-    c.guide.textContent = (c.type === 'sub' && t.desc ? t.desc + '\n' : '') + tr(c.type === 'ad' ? (t.click ? 'guideAdClick' : 'guideAd') : 'guideSub') + (c.type === 'sub' && t.stay > 0 ? ' ' + tr('guideStay', { d: t.stay }) : '');
+    c.guide.textContent = (c.type === 'sub' && t.desc ? t.desc + '\n' : '') + tr(c.type === 'ad' ? (t.click ? 'guideAdClick' : 'guideAd') : 'guideSub') + (c.type === 'sub' && t.stay > 0 ? ' ' + tr('guideStay', { t: stayTxt(t.stay) }) : '');
     const limited = c.type === 'ad' && t.resetAt > now;
+    c.wrap.classList.toggle('hidden', !!t.hidden); // completed long enough ago → out of the list (server keeps tracking membership)
+    c.openB.classList.toggle('hidden', !(c.type === 'sub' && t.done && t.url)); c.openB.textContent = tr('openChannel');
+    updateSubEmpty();
     // limit label
     if (c.type === 'ad') {
       c.limit.textContent = limited ? tr('timeLeft', { t: hms(t.resetAt - now) }) : tr('remaining', { n: Math.max(0, t.max - t.count), m: t.max });
@@ -283,7 +300,7 @@
     try {
       const r = await api('/api/task/claim', { sessionId: u.sessionId });
       ui[key] = { cooldownUntil: Date.now() + S.config.waitSec * 1000 + 300 }; setMsg(key, r.halved ? 'warn' : 'ok', tr(r.coins ? (r.halved ? 'claimedHalfCoins' : 'claimedCoins') : (r.halved ? 'claimedHalf' : 'claimed'), { n: r.coins ? r.reward : fmt(r.reward) })); haptic('success');
-      { const st = (S.tasks[key] || {}).stay; if (st > 0) ui[key].msg += ' ' + tr('stayClaimed', { d: st }); }
+      { const st = (S.tasks[key] || {}).stay; if (st > 0) ui[key].msg += ' ' + tr('stayClaimed', { t: stayTxt(st) }); }
       applyState(r.state);
     } catch (e) {
       u.busy = false;

@@ -15,8 +15,9 @@
       if (d.complete) { s.className = 'status ok'; s.textContent = '✅ سفارش کامل شد / Completed'; }
       else if (d.active) { s.className = 'status run'; s.textContent = '🟡 در حال انجام / In progress'; }
       else { s.className = 'status off'; s.textContent = '⏸ متوقف / Paused'; }
+      const faStay = (h) => (h % 24 === 0 ? `${h / 24} روز` : `${h} ساعت`); const enStay = (h) => (h % 24 === 0 ? `${h / 24}-day` : `${h}-hour`);
       const sy = $('stay'); sy.textContent = '';
-      if (d.stayDays > 0) sy.textContent = d.stayFinal ? `🏁 ماندگاری ${d.stayDays} روزه کامل شد / ${d.stayDays}-day retention completed` : d.stayEndsAt ? `🕒 بررسی ماندگاری ${d.stayDays} روزه تا ${new Date(d.stayEndsAt).toLocaleDateString()} / Retention check until ${new Date(d.stayEndsAt).toLocaleDateString()}` : `🕒 فقط اعضای ماندگار (${d.stayDays} روز) شمرده می‌شوند / Only members who stay ${d.stayDays} days are counted`;
+      if (d.stayHours > 0) sy.textContent = d.stayFinal ? `🏁 ماندگاری ${faStay(d.stayHours)} کامل شد / ${enStay(d.stayHours)} retention completed` : d.stayEndsAt ? `🕒 بررسی ماندگاری ${faStay(d.stayHours)} تا ${new Date(d.stayEndsAt).toLocaleDateString()} / Retention check until ${new Date(d.stayEndsAt).toLocaleDateString()}` : `🕒 فقط اعضای ماندگار (${faStay(d.stayHours)}) شمرده می‌شوند / Only members who stay ${enStay(d.stayHours)} are counted`;
       $('upd').textContent = new Date(d.at).toLocaleString();
       $('card').hidden = false; $('err').hidden = true;
     } catch { $('card').hidden = true; $('err').hidden = false; }
