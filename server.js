@@ -229,10 +229,14 @@ addColumn('tasks', 'order_done_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('tasks', 'order_final', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('partner_apps', 'reward', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('partner_apps', 'reward_type', "TEXT NOT NULL DEFAULT 'stars'");
+addColumn('tasks', 'title', "TEXT NOT NULL DEFAULT ''");
+addColumn('tasks', 'descr', "TEXT NOT NULL DEFAULT ''");
 addColumn('partner_apps', 'min_sec', 'INTEGER NOT NULL DEFAULT 30');
 addColumn('partner_apps', 'verify', "TEXT NOT NULL DEFAULT 'time'");
 addColumn('partner_apps', 'secret', "TEXT NOT NULL DEFAULT ''");
 db.exec('CREATE TABLE IF NOT EXISTS partner_claims(user_id INTEGER NOT NULL, partner_id INTEGER NOT NULL, clicked_at INTEGER NOT NULL, claimed_at INTEGER NOT NULL DEFAULT 0, visit_secs INTEGER NOT NULL DEFAULT 0, visited_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, partner_id))');
+addColumn('partner_claims', 'visit_secs', 'INTEGER NOT NULL DEFAULT 0'); // tables created by an earlier version lack these
+addColumn('partner_claims', 'visited_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('task_limits', 'paid', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('task_limits', 'paid_coins', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('sessions', 'ptype', "TEXT NOT NULL DEFAULT 'stars'");
@@ -326,7 +330,7 @@ function loadTasks() {
   }
   for (const k of Object.keys(TASKS)) delete TASKS[k];
   for (const r of q('SELECT * FROM tasks ORDER BY type, sort, key').all()) {
-    TASKS[r.key] = { type: r.type, reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', url: r.url, channel: r.channel, click: !!r.click, postback: !!r.postback, enabled: !!r.enabled, maxCount: r.max_count || 0, windowH: r.window_h || 0, orderTarget: r.order_target || 0, orderPrice: r.order_price || 0, orderPaid: r.order_paid || 0, orderOwner: r.order_owner || '', orderToken: r.order_token || '', orderStay: r.order_stay || 0, orderDoneAt: r.order_done_at || 0, orderFinal: !!r.order_final };
+    TASKS[r.key] = { type: r.type, reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', url: r.url, channel: r.channel, click: !!r.click, postback: !!r.postback, enabled: !!r.enabled, maxCount: r.max_count || 0, windowH: r.window_h || 0, orderTarget: r.order_target || 0, orderPrice: r.order_price || 0, orderPaid: r.order_paid || 0, orderOwner: r.order_owner || '', orderToken: r.order_token || '', orderStay: r.order_stay || 0, orderDoneAt: r.order_done_at || 0, orderFinal: !!r.order_final, title: r.title || '', descr: r.descr || '' };
   }
   const st = Object.fromEntries(q('SELECT key, value FROM settings').all().map((r) => [r.key, r.value]));
   if (st.spinAdUrl !== undefined) SETTINGS.spinAdUrl = st.spinAdUrl;
@@ -533,7 +537,7 @@ function buildState(uid) {
     tasks[key] = {
       type: def.type, reward: def.reward, rewardType: def.rewardType || 'stars', click: !!def.click, available: taskAvailable(def),
       count: lim.count, max: def.type === 'ad' ? limitOf(def) : 1,
-      resetAt: def.type === 'ad' ? lim.reset_at : 0, done: !!lim.done, stay: def.type === 'sub' ? def.orderStay || 0 : 0, img: def.type === 'sub' ? imgVer('task-' + key) : 0,
+      resetAt: def.type === 'ad' ? lim.reset_at : 0, done: !!lim.done, stay: def.type === 'sub' ? def.orderStay || 0 : 0, title: def.title || '', desc: def.descr || '', img: def.type === 'sub' ? imgVer('task-' + key) : 0,
     };
   }
   const refs = q('SELECT COUNT(*) c, COALESCE(SUM(ref_rewarded),0) a FROM users WHERE referrer_id=?').get(uid);
@@ -1226,9 +1230,9 @@ function finishStay(key) {
 }
 const persistTask = (key) => {
   const d = TASKS[key];
-  q(`INSERT INTO tasks(key,type,reward,url,channel,click,postback,enabled,sort,updated_at,reward_type,max_count,window_h,order_target,order_price,order_paid,order_owner,order_token,order_stay,order_done_at,order_final) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-     ON CONFLICT(key) DO UPDATE SET order_target=excluded.order_target,order_price=excluded.order_price,order_paid=excluded.order_paid,order_owner=excluded.order_owner,order_token=excluded.order_token,order_stay=excluded.order_stay,order_done_at=excluded.order_done_at,order_final=excluded.order_final,max_count=excluded.max_count,window_h=excluded.window_h,reward=excluded.reward,reward_type=excluded.reward_type,url=excluded.url,channel=excluded.channel,click=excluded.click,postback=excluded.postback,enabled=excluded.enabled,updated_at=excluded.updated_at`)
-    .run(key, d.type, d.reward, d.url, d.channel, d.click ? 1 : 0, d.postback ? 1 : 0, d.enabled ? 1 : 0, Number(key.replace(/\D/g, '')) || 0, now(), d.rewardType === 'coins' ? 'coins' : 'stars', d.maxCount || 0, d.windowH || 0, d.orderTarget || 0, d.orderPrice || 0, d.orderPaid || 0, d.orderOwner || '', d.orderToken || '', d.orderStay || 0, d.orderDoneAt || 0, d.orderFinal ? 1 : 0);
+  q(`INSERT INTO tasks(key,type,reward,url,channel,click,postback,enabled,sort,updated_at,reward_type,max_count,window_h,order_target,order_price,order_paid,order_owner,order_token,order_stay,order_done_at,order_final,title,descr) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(key) DO UPDATE SET order_target=excluded.order_target,order_price=excluded.order_price,order_paid=excluded.order_paid,order_owner=excluded.order_owner,order_token=excluded.order_token,order_stay=excluded.order_stay,order_done_at=excluded.order_done_at,order_final=excluded.order_final,title=excluded.title,descr=excluded.descr,max_count=excluded.max_count,window_h=excluded.window_h,reward=excluded.reward,reward_type=excluded.reward_type,url=excluded.url,channel=excluded.channel,click=excluded.click,postback=excluded.postback,enabled=excluded.enabled,updated_at=excluded.updated_at`)
+    .run(key, d.type, d.reward, d.url, d.channel, d.click ? 1 : 0, d.postback ? 1 : 0, d.enabled ? 1 : 0, Number(key.replace(/\D/g, '')) || 0, now(), d.rewardType === 'coins' ? 'coins' : 'stars', d.maxCount || 0, d.windowH || 0, d.orderTarget || 0, d.orderPrice || 0, d.orderPaid || 0, d.orderOwner || '', d.orderToken || '', d.orderStay || 0, d.orderDoneAt || 0, d.orderFinal ? 1 : 0, d.title || '', d.descr || '');
 };
 function tadsHookUrl(req) {
   if (!TADS.secret) { TADS.secret = crypto.randomBytes(16).toString('hex'); saveSetting('tadsSecret', TADS.secret); }
@@ -1271,6 +1275,8 @@ function readTaskFields(b, cur) {
     if (!Number.isSafeInteger(b.reward_m) || b.reward_m < 1 || b.reward_m > (coins ? 10000 : 1e7)) fail(400, 'BAD_AMOUNT'); out.reward = b.reward_m;
   }
   if (b.url !== undefined) { const u = String(b.url).trim(); if (u && !isHttps(u)) fail(400, 'BAD_URL'); out.url = u; }
+  if (b.title !== undefined) out.title = String(b.title).trim().slice(0, 40);
+  if (b.descr !== undefined) out.descr = String(b.descr).trim().slice(0, 160);
   if (b.enabled !== undefined) { out.enabled = !!b.enabled; if (out.enabled) { out.orderDoneAt = 0; out.orderFinal = false; } } // switching a task on by hand restarts its stay window
   if (out.type === 'ad') {
     if (b.maxCount !== undefined) { if (!Number.isSafeInteger(b.maxCount) || b.maxCount < 0 || b.maxCount > 1000) fail(400, 'BAD_AMOUNT'); out.maxCount = b.maxCount; }
@@ -1300,7 +1306,7 @@ H_.adminTaskCreate = (c) => tx(() => {
     if (Object.values(TASKS).some((d) => d.type === 'sub' && d.channel.toLowerCase() === channel.toLowerCase())) fail(409, 'DUPLICATE');
     if (!isHttps(String(c.body.url || '').trim())) fail(400, 'BAD_URL');
   }
-  const base = { type, reward: 0, rewardType: 'stars', url: '', channel, click: false, postback: false, enabled: true, maxCount: 0, windowH: 0, orderTarget: 0, orderPrice: 0, orderPaid: 0, orderOwner: '', orderToken: '', orderStay: 0, orderDoneAt: 0, orderFinal: false };
+  const base = { type, reward: 0, rewardType: 'stars', url: '', channel, click: false, postback: false, enabled: true, maxCount: 0, windowH: 0, orderTarget: 0, orderPrice: 0, orderPaid: 0, orderOwner: '', orderToken: '', orderStay: 0, orderDoneAt: 0, orderFinal: false, title: '', descr: '' };
   if (c.body.reward_m === undefined) fail(400, 'BAD_AMOUNT');
   const d = readTaskFields(c.body, base);
   const used = [...Object.keys(TASKS), ...q('SELECT DISTINCT task FROM task_limits WHERE task LIKE ?').all(type + '%').map((r) => r.task)];
