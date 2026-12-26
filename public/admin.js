@@ -298,23 +298,29 @@
       await guard(() => applyImage('/api/admin/partners/' + c.id + '/image', pk.state)); toast('اضافه شد', 'good'); loadPartners();
     });
     const line = el('div', 'filters'); line.append(nm, ds, ur, so, rw, rt, pk.node, add); form.append(line);
-    const rows = r.items.map((p) => {
-      const n = mk('', '140px'); n.value = p.name; n.maxLength = 40; const d = mk('', '180px'); d.value = p.desc; d.maxLength = 120;
-      const u = mk('', '220px', 'ltr'); u.value = p.url; const s = mk('', '55px', 'ltr'); s.type = 'number'; s.value = p.sort;
-      const on = el('input'); on.type = 'checkbox'; on.checked = p.enabled;
-      const rw2 = mk('', '70px', 'ltr'); rw2.type = 'number'; rw2.min = '0'; rw2.step = 'any'; rw2.value = p.rewardType === 'coins' ? p.reward : p.reward / 1000;
-      const rt2 = el('select'); [['stars', '⭐'], ['coins', '🪙']].forEach(([v, n]) => { const o = el('option', '', n); o.value = v; if (v === p.rewardType) o.selected = true; rt2.append(o); });
-      const rwBox = el('span'); rwBox.append(rw2, rt2);
+    const lab = (t, input) => { const l = el('label', 'pa-f'); l.append(el('span', '', t), input); return l; };
+    const cards = r.items.map((p) => {
+      const n = mk('', '100%'); n.value = p.name; n.maxLength = 40; const d = mk('', '100%'); d.value = p.desc; d.maxLength = 120;
+      const u = mk('', '100%', 'ltr'); u.value = p.url; const s = mk('', '70px', 'ltr'); s.type = 'number'; s.value = p.sort;
+      const rw2 = mk('', '80px', 'ltr'); rw2.type = 'number'; rw2.min = '0'; rw2.step = 'any'; rw2.value = p.rewardType === 'coins' ? p.reward : p.reward / 1000;
+      const rt2 = el('select'); [['stars', '⭐ استارز'], ['coins', '🪙 سکه']].forEach(([v, nm2]) => { const o = el('option', '', nm2); o.value = v; if (v === p.rewardType) o.selected = true; rt2.append(o); });
+      const rwBox = el('span', 'pa-row'); rwBox.append(rw2, rt2);
       const pic = imagePicker(p.img ? '/img/app-' + p.id + '?v=' + p.img : '');
+      const fields = () => ({ name: n.value.trim(), desc: d.value.trim(), url: u.value.trim(), sort: parseInt(s.value, 10) || 0, reward_type: rt2.value, reward_m: rewardM(rw2.value, rt2.value) });
       const save = btn('💾 ذخیره', 'good', async () => {
-        if (!(await guard(() => api('/api/admin/partners/' + p.id, { name: n.value.trim(), desc: d.value.trim(), url: u.value.trim(), sort: parseInt(s.value, 10) || 0, enabled: on.checked, reward_type: rt2.value, reward_m: rewardM(rw2.value, rt2.value) })))) return;
+        if (!(await guard(() => api('/api/admin/partners/' + p.id, { ...fields(), enabled: p.enabled })))) return;
         await guard(() => applyImage('/api/admin/partners/' + p.id + '/image', pic.state)); toast('ذخیره شد', 'good'); loadPartners();
       });
-      const del = btn('🗑', 'bad', async () => { if (!confirm('این اپ حذف شود؟')) return; if (await guard(() => api('/api/admin/partners/' + p.id + '/delete', {}))) { toast('حذف شد', 'good'); loadPartners(); } });
-      const act = el('span'); act.append(save, del);
-      return [n, d, u, s, rwBox, on, pic.node, num(p.clicks + ' / ' + p.claimed, 'gold'), act];
+      const vis = btn(p.enabled ? '🙈 مخفی کردن از اپ' : '👁 نمایش در اپ', '', async () => { if (await guard(() => api('/api/admin/partners/' + p.id, { enabled: !p.enabled }))) { toast(p.enabled ? 'مخفی شد' : 'نمایش داده می‌شود', 'good'); loadPartners(); } });
+      const del = btn('🗑 حذف کامل', 'bad', async () => { if (!confirm('«' + p.name + '» برای همیشه حذف شود؟')) return; if (await guard(() => api('/api/admin/partners/' + p.id + '/delete', {}))) { toast('حذف شد', 'good'); loadPartners(); } });
+      const card = el('div', 'pa-card' + (p.enabled ? '' : ' off'));
+      const head = el('div', 'pa-head'); head.append(el('b', '', p.name), tag(p.enabled ? 'نمایش داده می‌شود' : 'مخفی', p.enabled ? 'good' : ''), num('کلیک ' + p.clicks + ' / دریافت ' + p.claimed, 'gold'));
+      const acts = el('div', 'pa-acts'); acts.append(save, vis, del);
+      card.append(head, lab('نام', n), lab('توضیح', d), lab('لینک', u), lab('ترتیب', s), lab('پاداش (یک‌بار برای هر کاربر؛ ۰ = بدون پاداش)', rwBox), lab('تصویر', pic.node), acts);
+      return card;
     });
-    $('paTable').replaceChildren(table(['نام', 'توضیح', 'لینک', 'ترتیب', 'پاداش (یک‌بار برای هر کاربر)', 'فعال', 'تصویر', 'کلیک / دریافت', 'مدیریت'], rows));
+    const list = el('div', 'pa-list'); if (cards.length) list.append(...cards); else list.append(el('div', 'empty', 'هنوز اپی اضافه نشده است.'));
+    $('paTable').replaceChildren(list);
   }
 
   // ───────── ads & channels ─────────

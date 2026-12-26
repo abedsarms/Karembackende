@@ -200,7 +200,7 @@
       if (p.reward > 0 && p.st !== 2) { const bd = el('span', 'reward-badge' + (p.rewardType === 'coins' ? ' coin' : '')); bd.textContent = (p.rewardType === 'coins' ? '🪙 ' + p.reward : '⭐ ' + fmt(p.reward)); b.append(bd); }
       else if (p.st === 2) b.append(el('span', 'partner-done', '✅'));
       b.append(el('span', 'ob-go', '›'));
-      b.addEventListener('click', async () => { try { const r = await api('/api/partner/' + p.id + '/click', {}); if (r.state) applyState(r.state); openUrl(r.url); } catch (e) { toast(errText(e)); } });
+      b.addEventListener('click', () => { openUrl(p.url); /* open straight away, inside the tap (Telegram can ignore links opened after an await) */ api('/api/partner/' + p.id + '/click', {}).then((r) => { if (r.state) applyState(r.state); }).catch(() => { /* ignore */ }); });
       const wrapP = el('div', 'partner-wrap'); wrapP.append(b);
       if (p.reward > 0 && p.st === 1) {
         const cb = el('button', 'btn-green partner-claim', tr('partnerClaim')); cb.type = 'button';

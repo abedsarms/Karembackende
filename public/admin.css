@@ -94,3 +94,12 @@ a.btn { text-decoration: none; display: inline-block; }
 .imgpick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .imgprev { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; background: rgba(255,255,255,.06); }
 .imgprev.hidden { display: none; }
+
+.pa-list { display: grid; gap: 12px; }
+.pa-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; background: rgba(255,255,255,.02); }
+.pa-card.off { opacity: .65; }
+.pa-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pa-f { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.pa-f input, .pa-f select { max-width: 100%; }
+.pa-row { display: flex; gap: 6px; }
+.pa-acts { display: flex; flex-wrap: wrap; gap: 8px; }
