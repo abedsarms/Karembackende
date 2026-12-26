@@ -178,6 +178,10 @@ CREATE TABLE IF NOT EXISTS ad_orders(
   price REAL NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new', admin_note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ado_user ON ad_orders(user_id);
+CREATE TABLE IF NOT EXISTS images(id TEXT PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS partner_apps(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '', url TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, clicks INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS tasks(key TEXT PRIMARY KEY, type TEXT NOT NULL, reward INTEGER NOT NULL, url TEXT NOT NULL DEFAULT '', channel TEXT NOT NULL DEFAULT '',
   click INTEGER NOT NULL DEFAULT 0, postback INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -523,7 +527,7 @@ function buildState(uid) {
     tasks[key] = {
       type: def.type, reward: def.reward, rewardType: def.rewardType || 'stars', click: !!def.click, available: taskAvailable(def),
       count: lim.count, max: def.type === 'ad' ? limitOf(def) : 1,
-      resetAt: def.type === 'ad' ? lim.reset_at : 0, done: !!lim.done, stay: def.type === 'sub' ? def.orderStay || 0 : 0,
+      resetAt: def.type === 'ad' ? lim.reset_at : 0, done: !!lim.done, stay: def.type === 'sub' ? def.orderStay || 0 : 0, img: def.type === 'sub' ? imgVer('task-' + key) : 0,
     };
   }
   const refs = q('SELECT COUNT(*) c, COALESCE(SUM(ref_rewarded),0) a FROM users WHERE referrer_id=?').get(uid);
@@ -556,7 +560,7 @@ function buildState(uid) {
     withdrawals: wd,
     captchaRequired: u.claims_since_captcha >= RULES.captchaEvery,
     config: {
-      waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq },
+      partners: q('SELECT * FROM partner_apps WHERE enabled=1 ORDER BY sort, id').all().map((r) => ({ id: r.id, name: r.name, desc: r.descr, img: imgVer('app-' + r.id) })), waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq },
       order: SETTINGS.orderIntro || SETTINGS.orderPrices || SETTINGS.orderUnit > 0 ? { unit: SETTINGS.orderUnit, min: SETTINGS.orderMin, intro: SETTINGS.orderIntro, prices: SETTINGS.orderPrices.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 12), url: SETTINGS.orderUrl || SETTINGS.supportUrl } : null, notifAvail: NOTIF.on, minWithdraw: RULES.minWithdraw, payout: { gift: PAYOUT.on.gift, balance: PAYOUT.on.balance, crypto: PAYOUT.on.crypto, rate: PAYOUT.rate, minUsd: PAYOUT.minUsd, nets: Object.keys(CRYPTO_NETS) }, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
       captchaReward: RULES.captchaReward, spinWaitSec: RULES.spinWaitSec, refAdsNeeded: RULES.refAdsNeeded, refBonus: RULES.refBonus, refPct: RULES.refPct,
       prizes: RULES.leaguePrizes, dev: cfg.devMode,
@@ -1241,7 +1245,7 @@ H_.adminTasks = (c) => {
   Object.assign(claims, coinClaims); // coin ads are tracked in coin_ledger (key names never collide with star ads)
   const items = Object.entries(TASKS).map(([key, d]) => ({
     key, ...d, claims: (claims[key] || {}).n || 0, claims24: (claims[key] || {}).n24 || 0, paid: (claims[key] || {}).paid || 0,
-    orderDone: d.type === 'sub' ? orderDone(key) : 0, orderKept: d.type === 'sub' && d.orderStay > 0 ? orderKept(key) : 0, sessions24: (sess[key] || {}).n || 0, clicks24: (sess[key] || {}).c || 0, subscribed: subs[key] || 0,
+    orderDone: d.type === 'sub' ? orderDone(key) : 0, orderKept: d.type === 'sub' && d.orderStay > 0 ? orderKept(key) : 0, sessions24: (sess[key] || {}).n || 0, clicks24: (sess[key] || {}).c || 0, subscribed: subs[key] || 0, img: d.type === 'sub' ? imgVer('task-' + key) : 0,
   }));
   return {
     items, settings: { spinAdUrl: SETTINGS.spinAdUrl, subRecheckMin: Math.round(RULES.subRecheckSec / 60), perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
@@ -1309,9 +1313,77 @@ H_.adminTaskUpdate = (c) => tx(() => {
 });
 H_.adminTaskDelete = (c) => tx(() => {
   const key = c.params.key; if (!TASKS[key]) fail(404, 'NOT_FOUND');
-  delete TASKS[key]; q('DELETE FROM tasks WHERE key=?').run(key); q('DELETE FROM sessions WHERE task=? AND used=0').run(key);
+  delete TASKS[key]; q('DELETE FROM tasks WHERE key=?').run(key); q('DELETE FROM images WHERE id=?').run('task-' + key); q('DELETE FROM sessions WHERE task=? AND used=0').run(key);
   logAdmin('task_delete', key); return { ok: true };
 });
+
+// ───────────────────────── images (channel banners / partner icons) + partner apps ─────────────────────────
+const IMG_MAX = 200 * 1024;
+const imgVer = (id) => { const r = q('SELECT updated_at u FROM images WHERE id=?').get(id); return r ? r.u : 0; };
+function readImage(body) {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/=]+)$/.exec(String(body.data || ''));
+  if (!m) fail(400, 'BAD_IMAGE');
+  const buf = Buffer.from(m[2], 'base64');
+  if (!buf.length || buf.length > IMG_MAX) fail(400, 'IMAGE_TOO_LARGE');
+  const ok = (m[1] === 'image/jpeg' && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff)
+    || (m[1] === 'image/png' && buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])))
+    || (m[1] === 'image/webp' && buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP');
+  if (!ok) fail(400, 'BAD_IMAGE');
+  return { mime: m[1], buf };
+}
+function saveImage(id, body) {
+  if (body.remove) { q('DELETE FROM images WHERE id=?').run(id); return 0; }
+  const { mime, buf } = readImage(body); const t = now();
+  q('INSERT INTO images(id,mime,data,updated_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET mime=excluded.mime,data=excluded.data,updated_at=excluded.updated_at').run(id, mime, buf, t);
+  return t;
+}
+H_.adminTaskImage = (c) => tx(() => {
+  const key = c.params.key; if (!TASKS[key] || TASKS[key].type !== 'sub') fail(404, 'NOT_FOUND');
+  const v = saveImage('task-' + key, c.body); logAdmin(v ? 'task_image' : 'task_image_remove', key); return { ok: true, v };
+});
+function serveImage(req, res, url) {
+  const id = url.pathname.slice(5);
+  const r = /^(?:task-[a-z]+\d+|app-\d+)$/.test(id) ? q('SELECT mime, data FROM images WHERE id=?').get(id) : null;
+  if (!r) { res.writeHead(404, SEC_HEADERS); return res.end('Not found'); }
+  res.writeHead(200, { 'Content-Type': r.mime, 'Cache-Control': 'public, max-age=86400', ...SEC_HEADERS });
+  res.end(req.method === 'HEAD' ? undefined : Buffer.from(r.data));
+}
+const partnerOut = (r) => ({ id: r.id, name: r.name, desc: r.descr, url: r.url, sort: r.sort, enabled: !!r.enabled, clicks: r.clicks, img: imgVer('app-' + r.id) });
+function readPartner(b, cur) {
+  const out = { ...cur };
+  if (b.name !== undefined) { out.name = String(b.name).trim().slice(0, 40); }
+  if (b.desc !== undefined) out.descr = String(b.desc).trim().slice(0, 120);
+  if (b.url !== undefined) { out.url = String(b.url).trim(); if (!isHttps(out.url) || out.url.length > 300) fail(400, 'BAD_URL'); }
+  if (b.sort !== undefined) { const n = Number(b.sort); if (!Number.isSafeInteger(n) || n < 0 || n > 999) fail(400, 'BAD_AMOUNT'); out.sort = n; }
+  if (b.enabled !== undefined) out.enabled = b.enabled ? 1 : 0;
+  if (!out.name) fail(400, 'BAD_NAME');
+  return out;
+}
+H_.adminPartners = () => ({ items: q('SELECT * FROM partner_apps ORDER BY sort, id').all().map(partnerOut) });
+H_.adminPartnerCreate = (c) => tx(() => {
+  if (q('SELECT COUNT(*) n FROM partner_apps').get().n >= 30) fail(400, 'TOO_MANY');
+  const d = readPartner(c.body, { name: '', descr: '', url: '', sort: 0, enabled: 1 }); if (!d.url) fail(400, 'BAD_URL');
+  const id = Number(q('INSERT INTO partner_apps(name,descr,url,sort,enabled,created_at) VALUES(?,?,?,?,?,?)').run(d.name, d.descr, d.url, d.sort, d.enabled, now()).lastInsertRowid);
+  logAdmin('partner_create', String(id), d.name); return { ok: true, id };
+});
+H_.adminPartnerUpdate = (c) => tx(() => {
+  const cur = q('SELECT * FROM partner_apps WHERE id=?').get(+c.params.id); if (!cur) fail(404, 'NOT_FOUND');
+  const d = readPartner(c.body, cur);
+  q('UPDATE partner_apps SET name=?,descr=?,url=?,sort=?,enabled=? WHERE id=?').run(d.name, d.descr, d.url, d.sort, d.enabled, cur.id);
+  logAdmin('partner_update', String(cur.id), d.name); return { ok: true };
+});
+H_.adminPartnerDelete = (c) => tx(() => {
+  const id = +c.params.id; if (!q('SELECT 1 FROM partner_apps WHERE id=?').get(id)) fail(404, 'NOT_FOUND');
+  q('DELETE FROM partner_apps WHERE id=?').run(id); q('DELETE FROM images WHERE id=?').run('app-' + id); logAdmin('partner_delete', String(id)); return { ok: true };
+});
+H_.adminPartnerImage = (c) => tx(() => {
+  const id = +c.params.id; if (!q('SELECT 1 FROM partner_apps WHERE id=?').get(id)) fail(404, 'NOT_FOUND');
+  const v = saveImage('app-' + id, c.body); logAdmin(v ? 'partner_image' : 'partner_image_remove', String(id)); return { ok: true, v };
+});
+H_.partnerClick = (c) => {
+  const r = q('SELECT url FROM partner_apps WHERE id=? AND enabled=1').get(+c.params.id); if (!r) fail(404, 'NOT_FOUND');
+  q('UPDATE partner_apps SET clicks=clicks+1 WHERE id=?').run(+c.params.id); return { url: r.url };
+};
 H_.adminSettings = (c) => {
   if (c.body.spinAdUrl !== undefined) { const u = String(c.body.spinAdUrl).trim(); if (u && !isHttps(u)) fail(400, 'BAD_URL'); SETTINGS.spinAdUrl = u; saveSetting('spinAdUrl', u); }
   for (const [k, f] of [['notifOn', 'on'], ['notifDaily', 'daily'], ['notifRisk', 'risk'], ['notifAdRest', 'adRest'], ['notifNewSub', 'newSub']]) if (c.body[k] !== undefined) { NOTIF[f] = !!c.body[k]; saveSetting('notif_' + f, NOTIF[f] ? '1' : '0'); }
@@ -1511,10 +1583,10 @@ function send(res, status, obj) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SEC_HEADERS });
   res.end(body);
 }
-function readBody(req) {
+function readBody(req, max = 8192) {
   return new Promise((resolve, reject) => {
     let n = 0; const chunks = [];
-    req.on('data', (d) => { n += d.length; if (n > 8192) { reject(new ApiError(413, 'TOO_LARGE')); req.destroy(); } else chunks.push(d); });
+    req.on('data', (d) => { n += d.length; if (n > max) { reject(new ApiError(413, 'TOO_LARGE')); req.destroy(); } else chunks.push(d); });
     req.on('end', () => {
       if (!chunks.length) return resolve({});
       try { const j = JSON.parse(Buffer.concat(chunks).toString('utf8')); resolve(j && typeof j === 'object' ? j : {}); }
@@ -1564,6 +1636,13 @@ const ROUTES = [
   ['POST', /^\/api\/admin\/users\/(?<id>\d+)\/message$/, H_.adminMessage, 'admin'],
   ['GET', /^\/api\/order\/(?<token>[a-f0-9]{24})$/, H_.orderPublic, 'none'],
   ['GET', /^\/api\/admin\/tasks$/, H_.adminTasks, 'admin'],
+  ['POST', /^\/api\/admin\/tasks\/(?<key>[a-z]+\d+)\/image$/, H_.adminTaskImage, 'admin'],
+  ['GET', /^\/api\/admin\/partners$/, H_.adminPartners, 'admin'],
+  ['POST', /^\/api\/admin\/partners$/, H_.adminPartnerCreate, 'admin'],
+  ['POST', /^\/api\/admin\/partners\/(?<id>\d+)$/, H_.adminPartnerUpdate, 'admin'],
+  ['POST', /^\/api\/admin\/partners\/(?<id>\d+)\/delete$/, H_.adminPartnerDelete, 'admin'],
+  ['POST', /^\/api\/admin\/partners\/(?<id>\d+)\/image$/, H_.adminPartnerImage, 'admin'],
+  ['POST', /^\/api\/partner\/(?<id>\d+)\/click$/, H_.partnerClick, 'user'],
   ['POST', /^\/api\/admin\/tasks$/, H_.adminTaskCreate, 'admin'],
   ['POST', /^\/api\/admin\/tasks\/(?<key>[a-z]+\d+)$/, H_.adminTaskUpdate, 'admin'],
   ['POST', /^\/api\/admin\/tasks\/(?<key>[a-z]+\d+)\/delete$/, H_.adminTaskDelete, 'admin'],
@@ -1593,7 +1672,7 @@ async function handleApi(req, res, url) {
   const route = ROUTES.find(([m, re]) => m === req.method && re.test(url.pathname));
   if (!route) fail(404, 'NOT_FOUND');
   const [method, re, handler, auth] = route;
-  const ctx = { req, res, ip, query: url.searchParams, params: re.exec(url.pathname).groups || {}, body: method === 'POST' ? await readBody(req) : {} };
+  const ctx = { req, res, ip, query: url.searchParams, params: re.exec(url.pathname).groups || {}, body: {} };
 
   if (auth === 'admin') {
     if (cfg.adminIps.length && !cfg.adminIps.includes(ip)) fail(403, 'FORBIDDEN');
@@ -1607,6 +1686,7 @@ async function handleApi(req, res, url) {
     ctx.user = authenticate(req, { ip, deviceHash: dev ? sha(dev) : '', fpHash: fp ? sha('fp:' + fp) : '' });
     if (method === 'POST' && limited(`u:${ctx.user.id}`, num(env.USER_RATE_PER_MIN, 40), 60000)) fail(429, 'RATE_LIMIT');
   }
+  if (method === 'POST') ctx.body = await readBody(req, /\/image$/.test(url.pathname) ? 400 * 1024 : 8192); // only admin image uploads may be big (auth already passed)
   const out = await handler(ctx);
   if (method === 'POST') backupSvc.request(); // any write → schedule a (debounced) backup
   return out;
@@ -1645,6 +1725,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/healthz') return send(res, 200, { ok: true });
     if (url.pathname.startsWith('/api/')) { const out = await handleApi(req, res, url); return out === RAW ? undefined : send(res, 200, out); }
     if (url.pathname.startsWith('/r/') && req.method === 'GET') return redirectClick(req, res, url);
+    if (url.pathname.startsWith('/img/') && (req.method === 'GET' || req.method === 'HEAD')) return serveImage(req, res, url);
     if (/^\/o\/[a-f0-9]{24}$/.test(url.pathname) && req.method === 'GET') { url.pathname = '/order.html'; return serveStatic(req, res, url); }
     return serveStatic(req, res, url);
   } catch (e) {
