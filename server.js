@@ -229,7 +229,10 @@ addColumn('tasks', 'order_done_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('tasks', 'order_final', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('partner_apps', 'reward', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('partner_apps', 'reward_type', "TEXT NOT NULL DEFAULT 'stars'");
-db.exec('CREATE TABLE IF NOT EXISTS partner_claims(user_id INTEGER NOT NULL, partner_id INTEGER NOT NULL, clicked_at INTEGER NOT NULL, claimed_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, partner_id))');
+addColumn('partner_apps', 'min_sec', 'INTEGER NOT NULL DEFAULT 30');
+addColumn('partner_apps', 'verify', "TEXT NOT NULL DEFAULT 'time'");
+addColumn('partner_apps', 'secret', "TEXT NOT NULL DEFAULT ''");
+db.exec('CREATE TABLE IF NOT EXISTS partner_claims(user_id INTEGER NOT NULL, partner_id INTEGER NOT NULL, clicked_at INTEGER NOT NULL, claimed_at INTEGER NOT NULL DEFAULT 0, visit_secs INTEGER NOT NULL DEFAULT 0, visited_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, partner_id))');
 addColumn('task_limits', 'paid', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('task_limits', 'paid_coins', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('sessions', 'ptype', "TEXT NOT NULL DEFAULT 'stars'");
@@ -563,7 +566,7 @@ function buildState(uid) {
     withdrawals: wd,
     captchaRequired: u.claims_since_captcha >= RULES.captchaEvery,
     config: {
-      partners: q('SELECT * FROM partner_apps WHERE enabled=1 ORDER BY sort, id').all().map((r) => { const cl = q('SELECT clicked_at, claimed_at FROM partner_claims WHERE user_id=? AND partner_id=?').get(uid, r.id); return { id: r.id, name: r.name, desc: r.descr, url: r.url, img: imgVer('app-' + r.id), reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', st: cl ? (cl.claimed_at ? 2 : 1) : 0, at: cl ? cl.clicked_at : 0 }; }), waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq },
+      partners: q('SELECT * FROM partner_apps WHERE enabled=1 ORDER BY sort, id').all().map((r) => { const cl = q('SELECT clicked_at, claimed_at FROM partner_claims WHERE user_id=? AND partner_id=?').get(uid, r.id); return { id: r.id, name: r.name, desc: r.descr, url: r.url, img: imgVer('app-' + r.id), reward: r.reward, minSec: r.min_sec, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', st: cl ? (cl.claimed_at ? 2 : 1) : 0, at: cl ? cl.clicked_at : 0 }; }), waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq },
       order: SETTINGS.orderIntro || SETTINGS.orderPrices || SETTINGS.orderUnit > 0 ? { unit: SETTINGS.orderUnit, min: SETTINGS.orderMin, intro: SETTINGS.orderIntro, prices: SETTINGS.orderPrices.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 12), url: SETTINGS.orderUrl || SETTINGS.supportUrl } : null, notifAvail: NOTIF.on, minWithdraw: RULES.minWithdraw, payout: { gift: PAYOUT.on.gift, balance: PAYOUT.on.balance, crypto: PAYOUT.on.crypto, rate: PAYOUT.rate, minUsd: PAYOUT.minUsd, nets: Object.keys(CRYPTO_NETS) }, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
       captchaReward: RULES.captchaReward, spinWaitSec: RULES.spinWaitSec, refAdsNeeded: RULES.refAdsNeeded, refBonus: RULES.refBonus, refPct: RULES.refPct,
       prizes: RULES.leaguePrizes, dev: cfg.devMode,
@@ -1351,8 +1354,7 @@ function serveImage(req, res, url) {
   res.writeHead(200, { 'Content-Type': r.mime, 'Cache-Control': 'public, max-age=86400', ...SEC_HEADERS });
   res.end(req.method === 'HEAD' ? undefined : Buffer.from(r.data));
 }
-const PARTNER_WAIT_MS = num(env.PARTNER_WAIT_MS, 15000); // the user must be away for a moment before the reward can be claimed
-const partnerOut = (r) => ({ id: r.id, name: r.name, desc: r.descr, url: r.url, sort: r.sort, enabled: !!r.enabled, clicks: r.clicks, img: imgVer('app-' + r.id), reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', claimed: q('SELECT COUNT(*) n FROM partner_claims WHERE partner_id=? AND claimed_at>0').get(r.id).n });
+const partnerOut = (r) => ({ id: r.id, name: r.name, desc: r.descr, url: r.url, sort: r.sort, enabled: !!r.enabled, clicks: r.clicks, img: imgVer('app-' + r.id), reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', claimed: q('SELECT COUNT(*) n FROM partner_claims WHERE partner_id=? AND claimed_at>0').get(r.id).n, minSec: r.min_sec, verify: r.verify === 'postback' ? 'postback' : 'time', secret: r.secret, visits: q('SELECT COUNT(*) n FROM partner_claims WHERE partner_id=? AND visit_secs>0').get(r.id).n });
 function readPartner(b, cur) {
   const out = { ...cur };
   if (b.name !== undefined) { out.name = String(b.name).trim().slice(0, 40); }
@@ -1360,6 +1362,9 @@ function readPartner(b, cur) {
   if (b.url !== undefined) { out.url = String(b.url).trim(); if (!isHttps(out.url) || out.url.length > 300) fail(400, 'BAD_URL'); }
   if (b.sort !== undefined) { const n = Number(b.sort); if (!Number.isSafeInteger(n) || n < 0 || n > 999) fail(400, 'BAD_AMOUNT'); out.sort = n; }
   if (b.enabled !== undefined) out.enabled = b.enabled ? 1 : 0;
+  if (b.min_sec !== undefined) { const n = Number(b.min_sec); if (!Number.isSafeInteger(n) || n < 0 || n > 600) fail(400, 'BAD_AMOUNT'); out.min_sec = n; }
+  if (b.verify !== undefined) out.verify = b.verify === 'postback' ? 'postback' : 'time';
+  if (out.verify === 'postback' && (!out.secret || b.regen)) out.secret = crypto.randomBytes(12).toString('hex');
   if (b.reward_type !== undefined) out.reward_type = b.reward_type === 'coins' ? 'coins' : 'stars';
   if (b.reward_m !== undefined) { const n = Number(b.reward_m); if (!Number.isSafeInteger(n) || n < 0 || n > 1e6) fail(400, 'BAD_AMOUNT'); out.reward = n; }
   if (!out.name) fail(400, 'BAD_NAME');
@@ -1368,14 +1373,14 @@ function readPartner(b, cur) {
 H_.adminPartners = () => ({ items: q('SELECT * FROM partner_apps ORDER BY sort, id').all().map(partnerOut) });
 H_.adminPartnerCreate = (c) => tx(() => {
   if (q('SELECT COUNT(*) n FROM partner_apps').get().n >= 30) fail(400, 'TOO_MANY');
-  const d = readPartner(c.body, { name: '', descr: '', url: '', sort: 0, enabled: 1, reward: 0, reward_type: 'stars' }); if (!d.url) fail(400, 'BAD_URL');
-  const id = Number(q('INSERT INTO partner_apps(name,descr,url,sort,enabled,created_at,reward,reward_type) VALUES(?,?,?,?,?,?,?,?)').run(d.name, d.descr, d.url, d.sort, d.enabled, now(), d.reward, d.reward_type).lastInsertRowid);
+  const d = readPartner(c.body, { name: '', descr: '', url: '', sort: 0, enabled: 1, reward: 0, reward_type: 'stars', min_sec: 30, verify: 'time', secret: '' }); if (!d.url) fail(400, 'BAD_URL');
+  const id = Number(q('INSERT INTO partner_apps(name,descr,url,sort,enabled,created_at,reward,reward_type,min_sec,verify,secret) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(d.name, d.descr, d.url, d.sort, d.enabled, now(), d.reward, d.reward_type, d.min_sec, d.verify, d.secret).lastInsertRowid);
   logAdmin('partner_create', String(id), d.name); return { ok: true, id };
 });
 H_.adminPartnerUpdate = (c) => tx(() => {
   const cur = q('SELECT * FROM partner_apps WHERE id=?').get(+c.params.id); if (!cur) fail(404, 'NOT_FOUND');
   const d = readPartner(c.body, cur);
-  q('UPDATE partner_apps SET name=?,descr=?,url=?,sort=?,enabled=?,reward=?,reward_type=? WHERE id=?').run(d.name, d.descr, d.url, d.sort, d.enabled, d.reward, d.reward_type, cur.id);
+  q('UPDATE partner_apps SET name=?,descr=?,url=?,sort=?,enabled=?,reward=?,reward_type=?,min_sec=?,verify=?,secret=? WHERE id=?').run(d.name, d.descr, d.url, d.sort, d.enabled, d.reward, d.reward_type, d.min_sec, d.verify, d.secret, cur.id);
   logAdmin('partner_update', String(cur.id), d.name); return { ok: true };
 });
 H_.adminPartnerDelete = (c) => tx(() => {
@@ -1392,6 +1397,14 @@ H_.partnerClick = (c) => {
   q('INSERT OR IGNORE INTO partner_claims(user_id,partner_id,clicked_at) VALUES(?,?,?)').run(c.user.id, +c.params.id, now()); // first click starts the wait timer
   return { url: r.url, state: buildState(c.user.id) };
 };
+H_.partnerVisit = (c) => { // S2S: the partner's own app/backend confirms the user stayed `secs` seconds
+  const secret = String(c.query.get('secret') || ''); const uid = +c.query.get('uid'); const secs = Math.min(86400, Math.max(0, Math.floor(Number(c.query.get('secs')) || 0)));
+  const p = /^[a-f0-9]{24}$/.test(secret) ? q("SELECT id FROM partner_apps WHERE secret=? AND verify='postback'").get(secret) : null;
+  if (!p) fail(403, 'FORBIDDEN');
+  if (!Number.isSafeInteger(uid) || uid <= 0) return { ok: true, updated: 0 };
+  const r = q('UPDATE partner_claims SET visit_secs=MAX(visit_secs,?), visited_at=? WHERE user_id=? AND partner_id=? AND claimed_at=0').run(secs, now(), uid, p.id);
+  return { ok: true, updated: r.changes };
+};
 H_.partnerClaim = (c) => tx(() => {
   const id = +c.params.id; const t = now();
   const p = q('SELECT * FROM partner_apps WHERE id=? AND enabled=1').get(id); if (!p) fail(404, 'NOT_FOUND');
@@ -1399,7 +1412,10 @@ H_.partnerClaim = (c) => tx(() => {
   if (!row) fail(400, 'BAD_SESSION');
   if (row.claimed_at) fail(409, 'ALREADY_DONE');
   if (!(p.reward > 0)) fail(400, 'NOT_FOUND');
-  if (t - row.clicked_at < PARTNER_WAIT_MS) fail(429, 'TOO_EARLY');
+  const need = p.min_sec * 1000;
+  if (t - row.clicked_at < need) fail(429, 'TOO_EARLY');
+  if (p.verify === 'postback') { if (row.visit_secs < p.min_sec) fail(409, 'NOT_VISITED'); } // the partner app itself confirmed the visit
+  else { const away = c.body.awayMs; if (!Number.isSafeInteger(away) || away < Math.floor(need * 0.9) || away > t - row.clicked_at + 5000) fail(409, 'NOT_AWAY'); } // time spent outside CAReM (reported by the client)
   q('UPDATE partner_claims SET claimed_at=? WHERE user_id=? AND partner_id=? AND claimed_at=0').run(t, c.user.id, id);
   if (p.reward_type === 'coins') {
     q('UPDATE users SET coins=coins+? WHERE id=?').run(p.reward, c.user.id);
@@ -1669,6 +1685,7 @@ const ROUTES = [
   ['POST', /^\/api\/admin\/partners\/(?<id>\d+)\/image$/, H_.adminPartnerImage, 'admin'],
   ['POST', /^\/api\/partner\/(?<id>\d+)\/click$/, H_.partnerClick, 'user'],
   ['POST', /^\/api\/partner\/(?<id>\d+)\/claim$/, H_.partnerClaim, 'user'],
+  ['GET', /^\/api\/partner-visit$/, H_.partnerVisit, 'none'],
   ['POST', /^\/api\/admin\/tasks$/, H_.adminTaskCreate, 'admin'],
   ['POST', /^\/api\/admin\/tasks\/(?<key>[a-z]+\d+)$/, H_.adminTaskUpdate, 'admin'],
   ['POST', /^\/api\/admin\/tasks\/(?<key>[a-z]+\d+)\/delete$/, H_.adminTaskDelete, 'admin'],
