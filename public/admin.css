@@ -103,3 +103,8 @@ a.btn { text-decoration: none; display: inline-block; }
 .pa-f input, .pa-f select { max-width: 100%; }
 .pa-row { display: flex; gap: 6px; }
 .pa-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.utabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 8px; }
+.utab { padding: 7px 12px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+.utab.active { background: rgba(99,102,241,.25); color: #fff; border-color: rgba(99,102,241,.6); }
+.utab-pane.hidden { display: none; }

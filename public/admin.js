@@ -13,7 +13,7 @@
   const when = (ms) => (ms ? new Date(ms).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'short', timeStyle: 'short' }) : '—');
   const ago = (ms) => { if (!ms) return '—'; const s = Math.max(0, (Date.now() - ms) / 1000); if (s < 90) return 'همین الان'; if (s < 5400) return Math.round(s / 60) + ' دقیقه پیش'; if (s < 129600) return Math.round(s / 3600) + ' ساعت پیش'; return Math.round(s / 86400) + ' روز پیش'; };
   const KIND = { ad: 'تبلیغ', sub: 'عضویت کانال', daily: 'پاداش روزانه', ref_bonus: 'بونوس رفرال', ref_commission: 'کمیسیون رفرال', captcha: 'کپچا', spin: 'گردونه', league_prize: 'جایزه لیگ', withdraw: 'برداشت', refund: 'بازگشت برداشت', sub_penalty: 'جریمه ترک کانال', debt_repay: 'پرداخت بدهی', admin_adjust: 'اصلاح دستی', lottery_prize: 'جایزه قرعه‌کشی', lottery_consolation: 'جایزه تسلیت قرعه‌کشی' };
-  const ERR = { UNAUTHORIZED: 'توکن نادرست است.', FORBIDDEN: 'IP شما مجاز نیست.', RATE_LIMIT: 'تلاش بیش از حد؛ چند دقیقه بعد دوباره امتحان کنید.', NOT_FOUND: 'پیدا نشد.', ALREADY_DONE: 'قبلاً تعیین تکلیف شده.', BAD_AMOUNT: 'مقدار نامعتبر است.', INSUFFICIENT: 'موجودی کاربر کافی نیست.', REASON_REQUIRED: 'دلیل لازم است.', NOT_CONFIGURED: 'بات تنظیم نشده.', BAD_URL: 'لینک باید معتبر باشد و با https:// شروع شود.', BAD_CHANNEL: 'کانال باید به شکل @username یا آیدی عددی (‎-100…‎) باشد.', DUPLICATE: 'این کانال قبلاً ثبت شده است.', CHANNEL_LOCKED: 'کانال بعد از ثبت قابل تغییر نیست؛ یک تسک جدید بسازید و این یکی را غیرفعال کنید.', NO_POSTBACK_SECRET: 'برای تایید با پست‌بک ابتدا ADS_POSTBACK_SECRET را در .env تنظیم کنید.', BAD_TASK: 'نوع تسک نامعتبر است.', TG_ERROR: 'ارتباط با تلگرام ناموفق بود.', DISABLED: 'این بخش غیرفعال است.', BAD_IMAGE: 'تصویر نامعتبر است (فقط JPG / PNG / WEBP).', IMAGE_TOO_LARGE: 'حجم تصویر زیاد است (حداکثر ۲۰۰ کیلوبایت).', BAD_NAME: 'نام لازم است.', TOO_MANY: 'تعداد مجاز پر شده است.' };
+  const ERR = { UNAUTHORIZED: 'توکن نادرست است.', FORBIDDEN: 'IP شما مجاز نیست.', RATE_LIMIT: 'تلاش بیش از حد؛ چند دقیقه بعد دوباره امتحان کنید.', NOT_FOUND: 'پیدا نشد.', ALREADY_DONE: 'قبلاً تعیین تکلیف شده.', BAD_AMOUNT: 'مقدار نامعتبر است.', INSUFFICIENT: 'موجودی کاربر کافی نیست.', REASON_REQUIRED: 'دلیل لازم است.', NOT_CONFIGURED: 'بات تنظیم نشده.', BAD_URL: 'لینک باید معتبر باشد و با https:// شروع شود.', BAD_CHANNEL: 'کانال باید به شکل @username یا آیدی عددی (‎-100…‎) باشد.', DUPLICATE: 'این کانال قبلاً ثبت شده است.', CHANNEL_LOCKED: 'کانال بعد از ثبت قابل تغییر نیست؛ یک تسک جدید بسازید و این یکی را غیرفعال کنید.', NO_POSTBACK_SECRET: 'برای تایید با پست‌بک ابتدا ADS_POSTBACK_SECRET را در .env تنظیم کنید.', BAD_TASK: 'نوع تسک نامعتبر است.', TG_ERROR: 'ارتباط با تلگرام ناموفق بود.', DISABLED: 'این بخش غیرفعال است.', BAD_IMAGE: 'تصویر نامعتبر است (فقط JPG / PNG / WEBP).', IMAGE_TOO_LARGE: 'حجم تصویر زیاد است (حداکثر ۲۰۰ کیلوبایت).', BAD_NAME: 'نام لازم است.', USER_NOT_FOUND: 'کاربری با این username پیدا نشد (باید قبلاً مینی‌اپ را باز کرده باشد)؛ از آیدی عددی استفاده کنید.', TOO_MANY: 'تعداد مجاز پر شده است.' };
   const userLabel = (u) => (u.first_name || u.username || String(u.id)) + (u.username ? ' @' + u.username : '');
 
   let toastT = 0;
@@ -172,30 +172,31 @@
       btn('♻️ ریست قفل دستگاه', '', async () => { if (!confirm('اطلاعات دستگاه این کاربر پاک شود؟ (برای رفع قفل اشتباهی)')) return; const r = await guard(() => api(`/api/admin/users/${id}/reset-devices`, {})); if (r) { toast(`${r.removed} رکورد پاک شد`, 'good'); openUser(id); } }));
     body.append(actions);
 
+    // one compact box with tabs: balance / bot message / support message / chat
+    const P = { bal: el('div', 'utab-pane'), bot: el('div', 'utab-pane hidden'), sup: el('div', 'utab-pane hidden'), chat: el('div', 'utab-pane hidden') };
+    const tabsBar = el('div', 'utabs'); const names = { bal: 'اصلاح موجودی', bot: 'پیام از بات', sup: 'پیام پشتیبانی', chat: '💬 چت' };
+    for (const k of Object.keys(P)) { const tb = el('button', 'utab' + (k === 'bal' ? ' active' : ''), names[k]); tb.type = 'button'; tb.addEventListener('click', () => { for (const k2 of Object.keys(P)) P[k2].classList.toggle('hidden', k2 !== k); [...tabsBar.children].forEach((x) => x.classList.toggle('active', x === tb)); }); tabsBar.append(tb); }
     // manual balance adjustment
-    body.append(el('h2', '', 'اصلاح دستی موجودی'));
     const f1 = el('form', 'form-row'); const amt = el('input'); amt.type = 'number'; amt.step = '0.001'; amt.placeholder = 'مقدار ⭐ (منفی = کسر)'; amt.required = true; amt.dir = 'ltr';
     const why = el('input'); why.placeholder = 'دلیل (الزامی)'; why.required = true; why.maxLength = 200;
     const go = el('button', 'btn small primary', 'ثبت'); go.type = 'submit'; f1.append(amt, why, go);
     f1.addEventListener('submit', async (e) => { e.preventDefault(); const m = Math.round(parseFloat(amt.value) * 1000); if (!Number.isFinite(m) || m === 0) return toast('مقدار نامعتبر', 'bad'); if (!confirm(`${stars(m)} ⭐ برای این کاربر ثبت شود؟`)) return; if (await guard(() => api(`/api/admin/users/${id}/adjust`, { amount_m: m, reason: why.value }))) { toast('ثبت شد', 'good'); openUser(id); } });
-    body.append(f1);
+    P.bal.append(f1);
 
-    // message via bot
-    body.append(el('h2', '', 'ارسال پیام از طریق بات'));
     const f2 = el('form', 'form-row'); const msg = el('input'); msg.placeholder = 'متن پیام…'; msg.maxLength = 500; msg.required = true; const sb = el('button', 'btn small', 'ارسال'); sb.type = 'submit'; f2.append(msg, sb);
     f2.addEventListener('submit', async (e) => { e.preventDefault(); const r = await guard(() => api(`/api/admin/users/${id}/message`, { text: msg.value })); if (r) { toast(r.ok ? 'ارسال شد' : 'ارسال نشد (کاربر بات را بلاک کرده؟)', r.ok ? 'good' : 'bad'); if (r.ok) msg.value = ''; } });
-    body.append(f2);
-    body.append(el('h2', '', 'ارسال پیام از طرف پشتیبانی'));
+    P.bot.append(f2);
     const f3 = el('form', 'form-row'); const smsg = el('input'); smsg.placeholder = 'متن پیام پشتیبانی…'; smsg.maxLength = 1000; smsg.required = true; const sb2 = el('button', 'btn small', 'ارسال'); sb2.type = 'submit'; f3.append(smsg, sb2);
     f3.addEventListener('submit', async (e) => { e.preventDefault(); const r = await guard(() => api(`/api/admin/users/${id}/support-message`, { text: smsg.value })); if (r) { toast(r.ok ? 'ارسال شد' : 'ارسال نشد (کاربر بات را بلاک کرده یا هنوز شروع نکرده)', r.ok ? 'good' : 'bad'); if (r.ok) smsg.value = ''; } });
-    body.append(f3);
+    P.sup.append(f3);
     { // direct chat: public @username link, otherwise the tg:// profile link (works only if the account allows it)
       const chat = el('a', 'btn small'); chat.textContent = '💬 چت با کاربر'; chat.target = '_blank'; chat.rel = 'noopener';
       chat.href = u.username ? 'https://t.me/' + u.username : 'tg://user?id=' + u.id;
       if (u.username) chat.addEventListener('click', (e) => { const w = window.Telegram && window.Telegram.WebApp; if (w && w.openTelegramLink) { e.preventDefault(); w.openTelegramLink(chat.href); } });
-      body.append(chat);
-      if (!u.username) body.append(el('div', 'hintbox', 'این کاربر username ندارد؛ لینک با آیدی عددی ممکن است در بعضی حساب‌ها باز نشود.'));
+      P.chat.append(chat);
+      if (!u.username) P.chat.append(el('div', 'hintbox', 'این کاربر username ندارد؛ لینک با آیدی عددی ممکن است در بعضی حساب‌ها باز نشود.'));
     }
+    body.append(tabsBar, P.bal, P.bot, P.sup, P.chat);
 
     const open = (rowsUsers) => (i) => openUser(rowsUsers[i].id);
     if (d.sameDevice.length || d.sameIp.length) {
@@ -347,11 +348,11 @@
   }
 
   // ───────── ads & channels ─────────
-  let adsData = null; let rates = null;
+  let adsData = null; let rates = null; let ADS_BOT_LINK = '';
   const rewardTxt = (t) => (t.rewardType === 'coins' ? t.reward + ' 🪙' : stars(t.reward) + ' ⭐');
   const shortUrl = (u) => { const c = el('span', 'url-cell num', u || '—'); c.title = u || ''; return c; };
   async function loadAds() {
-    const r = await guard(() => api('/api/admin/tasks')); if (!r) return; adsData = r;
+    const r = await guard(() => api('/api/admin/tasks')); if (!r) return; adsData = r; ADS_BOT_LINK = r.botLink || '';
     const state = (t) => (t.enabled ? tag('فعال', 'green') : tag('غیرفعال', 'red'));
     const ads = r.items.filter((t) => t.type === 'ad'); const subs = r.items.filter((t) => t.type === 'sub');
     $('adsTable').replaceChildren(table(['#', 'وضعیت', 'پاداش', 'سقف', 'لینک تبلیغ', 'شرط', 'دریافت (۲۴س / کل)', 'کلیک ۲۴س', 'پرداختی'],
@@ -439,7 +440,7 @@
       fTitle = field('نام نمایشی کانال در اپ (اختیاری؛ خالی = «کانال ۱» و ...)', el('input')); fTitle.value = (t && t.title) || ''; fTitle.maxLength = 40;
       fDesc = field('توضیح کوتاه (اختیاری، زیر نام کانال نمایش داده می‌شود)', el('input')); fDesc.value = (t && t.descr) || ''; fDesc.maxLength = 160;
     }
-    let oT = null; let oP = null; let oO = null; let oPaid = null; let oStay = null; let oRegen = null;
+    let oTg = null; let oT = null; let oP = null; let oO = null; let oPaid = null; let oStay = null; let oRegen = null;
     if (isSub) { // channel order (campaign sold to a channel owner)
       form.append(el('div', 'hintbox', '📦 سفارش عضو (اختیاری): اگر هدف تعیین کنید، با رسیدن به آن تسک خودکار خاموش می‌شود و به شما پیام می‌آید.'));
       const num = (v, ph) => { const i = el('input'); i.type = 'number'; i.min = '0'; i.dir = 'ltr'; i.value = v || 0; i.placeholder = ph; return i; };
@@ -448,8 +449,10 @@
       oP = field('قیمت هر عضو (USDT، مثلاً 0.05) — فقط برای محاسبه‌ی درآمد', num(t && t.orderPrice, '0'));
       oPaid = field('مبلغ دریافت‌شده از صاحب کانال تا الان (USDT)', num(t && t.orderPaid, '0'));
       oO = field('صاحب کانال / توضیح (فقط برای شما)', el('input')); oO.value = (t && t.orderOwner) || ''; oO.maxLength = 80;
+      oTg = field('آیدی تلگرام صاحب کانال (عدد یا @username؛ اختیاری) — سفارش داخل «سفارش‌های من» او در مینی‌اپ دیده می‌شود', el('input')); oTg.dir = 'ltr'; oTg.value = t && t.ownerTg ? String(t.ownerTg) : ''; oTg.placeholder = '123456789 / @username'; oTg.maxLength = 40;
+      if (t && t.ownerTg && t.ownerTgName) form.append(el('div', 'hintbox', 'صاحب فعلی: ' + t.ownerTgName));
       if (t && t.orderToken) {
-        const link = location.origin + '/o/' + t.orderToken; const lb = el('div', 'hintbox'); lb.append('لینک خصوصی پیشرفت برای صاحب کانال (فقط‌خواندنی): ');
+        const link = ADS_BOT_LINK ? ADS_BOT_LINK + t.orderToken : location.origin + '/o/' + t.orderToken; const lb = el('div', 'hintbox'); lb.append('لینک خصوصی پیشرفت برای صاحب کانال (فقط‌خواندنی؛ داخل مینی‌اپ تلگرام باز می‌شود): ');
         const code = el('code', '', link); code.style.cssText = 'display:block;direction:ltr;word-break:break-all;margin:4px 0';
         lb.append(code, btn('📋 کپی لینک', '', async () => { try { await navigator.clipboard.writeText(link); toast('کپی شد', 'good'); } catch { prompt('لینک:', link); } }));
         form.append(lb); oRegen = check('ساخت لینک جدید و باطل‌کردن لینک قبلی (با ذخیره)', false);
@@ -463,7 +466,7 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); const coins = rtype.value === 'coins'; const m = coins ? Math.round(parseFloat(reward.value)) : Math.round(parseFloat(reward.value) * 1000);
       const b = { reward_type: rtype.value, reward_m: m, url: url.value.trim(), enabled: enabled.checked };
-      if (isSub) { b.title = fTitle.value.trim(); b.descr = fDesc.value.trim(); b.orderTarget = parseInt(oT.value, 10) || 0; b.orderStay = parseInt(oStay.value, 10) || 0; b.orderPrice = parseFloat(oP.value) || 0; b.orderPaid = parseFloat(oPaid.value) || 0; b.orderOwner = oO.value.trim(); if (oRegen && oRegen.checked) b.orderRegen = true; }
+      if (isSub) { b.title = fTitle.value.trim(); b.descr = fDesc.value.trim(); b.ownerTg = oTg.value.trim(); b.orderTarget = parseInt(oT.value, 10) || 0; b.orderStay = parseInt(oStay.value, 10) || 0; b.orderPrice = parseFloat(oP.value) || 0; b.orderPaid = parseFloat(oPaid.value) || 0; b.orderOwner = oO.value.trim(); if (oRegen && oRegen.checked) b.orderRegen = true; }
       if (!isSub) { b.click = click.checked; b.postback = postback.checked; b.maxCount = parseInt(maxc.value, 10) || 0; b.windowH = parseInt(winh.value, 10) || 0; }
       if (isNew) { b.type = type; if (isSub) b.channel = channel.value.trim(); } else if (isSub && !t.channel) b.channel = channel.value.trim();
       const sv = await guard(() => api(isNew ? '/api/admin/tasks' : '/api/admin/tasks/' + t.key, b));

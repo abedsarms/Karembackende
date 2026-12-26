@@ -204,10 +204,11 @@
     setInterval(() => { if (document.hidden) return; const q2 = paGet(); if (q2 && !q2.hiddenAt) { q2.beat = Date.now(); paSet(q2); } }, 3000);
   }
   function renderPartners() {
-    const list = (S.config && S.config.partners) || []; const box = $('partnersBox'); if (!box) return;
-    const tb = $('partnersTab'); if (tb) { tb.classList.toggle('hidden', !list.length); if (!list.length && tb.classList.contains('active')) document.querySelector('.section-toggle-btn[data-sec="ads"]').click(); }
-    const sig = JSON.stringify(list); if (box.dataset.sig === sig) return; box.dataset.sig = sig;
+    const all = (S.config && S.config.partners) || []; const list = all.filter((p) => !p.hidden); const box = $('partnersBox'); if (!box) return;
+    const tb = $('partnersTab'); if (tb) { tb.classList.toggle('hidden', !all.length); if (!all.length && tb.classList.contains('active')) document.querySelector('.section-toggle-btn[data-sec="ads"]').click(); }
+    const sig = JSON.stringify(list) + all.length; if (box.dataset.sig === sig) return; box.dataset.sig = sig;
     const host = $('partnersList'); host.replaceChildren();
+    if (!list.length && all.length) host.append(el('div', 'hint small sub-empty', tr('noNewTasks')));
     for (const p of list) {
       const b = el('button', 'partner-card'); b.type = 'button';
       if (p.img) { const im = el('img', 'partner-ico'); im.alt = ''; im.src = '/img/app-' + p.id + '?v=' + p.img; im.addEventListener('error', () => im.remove()); b.append(im); }
@@ -386,10 +387,24 @@
         msg.className = 'channel-status-msg ok'; msg.textContent = tr('orderSent'); link.value = ''; note.value = ''; haptic('success'); loadMine();
       } catch (er) { msg.className = 'channel-status-msg err'; msg.textContent = errText(er); } finally { send.disabled = false; }
     });
+    const mineCh = el('div', 'order-mine'); nodes.push(mineCh);
     nodes.push(form, mine, el('p', 'hint', tr('orderNote')));
     if (o.url) { const b = el('button', 'btn-orange faq-support', tr('orderContact')); b.type = 'button'; b.addEventListener('click', () => openUrl(o.url)); nodes.push(b); }
     openLotModal(tr('orderBtn'), nodes); loadMine();
+    api('/api/my-channel-orders').then((r) => { if (!r.items.length) return; mineCh.append(el('b', 'order-mine-h', tr('chOrdersTitle'))); r.items.forEach((it) => mineCh.append(orderCard(it))); }).catch(() => { /* ignore */ });
   }
+  // progress card of a channel order (used for "my channel orders" and for the owner deep link)
+  function orderCard(d) {
+    const box = el('div', 'order-card'); box.append(el('b', '', d.channel));
+    box.append(el('div', '', tr('chOrderProg', { done: d.done, target: d.target || '∞' })));
+    box.append(el('div', 'order-st ' + (d.complete ? 'st-done' : d.active ? 'st-running' : 'st-rejected'), tr(d.complete ? 'chOrderDone' : d.active ? 'chOrderRun' : 'chOrderPaused')));
+    if (d.stayHours > 0) box.append(el('div', 'hint small', d.stayFinal ? tr('chStayFinal', { t: stayTxt(d.stayHours) }) : d.stayEndsAt ? tr('chStayUntil', { t: stayTxt(d.stayHours), d: new Date(d.stayEndsAt).toLocaleDateString() }) : tr('chStayOnly', { t: stayTxt(d.stayHours) })));
+    return box;
+  }
+  async function openOwnerOrder(token) { // deep link t.me/<bot>?startapp=o_<token>
+    try { const d = await api('/api/order/' + encodeURIComponent(token)); openLotModal(tr('chOrdersTitle'), [orderCard(d)]); } catch { /* invalid or revoked link */ }
+  }
+  { const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || ''; const m = /^o_([A-Za-z0-9_-]{8,64})$/.exec(sp); if (m) { let tries = 0; const iv = setInterval(() => { if (S) { clearInterval(iv); openOwnerOrder(m[1]); } else if (++tries > 40) clearInterval(iv); }, 500); } }
   if ($('orderHomeBtn')) $('orderHomeBtn').addEventListener('click', openOrder);
   if ($('helpBtn')) $('helpBtn').addEventListener('click', () => { toggleModal(false); openHelp(); });
   const termsLink = $('termsLink');
