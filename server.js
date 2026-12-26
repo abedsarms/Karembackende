@@ -127,7 +127,7 @@ const streakBonus = (day) => (STREAK.on && day >= 1 ? STREAK.bonuses[Math.min(da
 const cleanMarks = (m, n) => [...new Set((Array.isArray(m) ? m : []).map(Number).filter((x) => Number.isSafeInteger(x) && x >= 1 && x <= n))].sort((a, b) => a - b).slice(0, 8);
 const NSTAT = { daily: 0, risk: 0, adRest: 0, newSub: 0, blocked: 0 };
 const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}', orderUrl: '', orderIntro: '', orderPrices: '', orderUnit: 0, orderMin: 100, supportUrl: '', payEtaH: 48, faq: [] }; // overridden by DB
-const EARN_KINDS = ['ad', 'sub', 'daily', 'ref_bonus', 'ref_commission', 'captcha'];
+const EARN_KINDS = ['ad', 'sub', 'daily', 'ref_bonus', 'ref_commission', 'captcha', 'partner'];
 const COMMISSION_KINDS = ['ad', 'sub', 'daily'];
 
 // ───────────────────────── database ─────────────────────────
@@ -227,6 +227,9 @@ addColumn('tasks', 'order_token', "TEXT NOT NULL DEFAULT ''");
 addColumn('tasks', 'order_stay', 'INTEGER NOT NULL DEFAULT 0'); // minimum days members must stay
 addColumn('tasks', 'order_done_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('tasks', 'order_final', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('partner_apps', 'reward', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('partner_apps', 'reward_type', "TEXT NOT NULL DEFAULT 'stars'");
+db.exec('CREATE TABLE IF NOT EXISTS partner_claims(user_id INTEGER NOT NULL, partner_id INTEGER NOT NULL, clicked_at INTEGER NOT NULL, claimed_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, partner_id))');
 addColumn('task_limits', 'paid', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('task_limits', 'paid_coins', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('sessions', 'ptype', "TEXT NOT NULL DEFAULT 'stars'");
@@ -560,7 +563,7 @@ function buildState(uid) {
     withdrawals: wd,
     captchaRequired: u.claims_since_captcha >= RULES.captchaEvery,
     config: {
-      partners: q('SELECT * FROM partner_apps WHERE enabled=1 ORDER BY sort, id').all().map((r) => ({ id: r.id, name: r.name, desc: r.descr, img: imgVer('app-' + r.id) })), waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq },
+      partners: q('SELECT * FROM partner_apps WHERE enabled=1 ORDER BY sort, id').all().map((r) => { const cl = q('SELECT clicked_at, claimed_at FROM partner_claims WHERE user_id=? AND partner_id=?').get(uid, r.id); return { id: r.id, name: r.name, desc: r.descr, img: imgVer('app-' + r.id), reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', st: cl ? (cl.claimed_at ? 2 : 1) : 0, at: cl ? cl.clicked_at : 0 }; }), waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq },
       order: SETTINGS.orderIntro || SETTINGS.orderPrices || SETTINGS.orderUnit > 0 ? { unit: SETTINGS.orderUnit, min: SETTINGS.orderMin, intro: SETTINGS.orderIntro, prices: SETTINGS.orderPrices.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 12), url: SETTINGS.orderUrl || SETTINGS.supportUrl } : null, notifAvail: NOTIF.on, minWithdraw: RULES.minWithdraw, payout: { gift: PAYOUT.on.gift, balance: PAYOUT.on.balance, crypto: PAYOUT.on.crypto, rate: PAYOUT.rate, minUsd: PAYOUT.minUsd, nets: Object.keys(CRYPTO_NETS) }, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
       captchaReward: RULES.captchaReward, spinWaitSec: RULES.spinWaitSec, refAdsNeeded: RULES.refAdsNeeded, refBonus: RULES.refBonus, refPct: RULES.refPct,
       prizes: RULES.leaguePrizes, dev: cfg.devMode,
@@ -1348,7 +1351,8 @@ function serveImage(req, res, url) {
   res.writeHead(200, { 'Content-Type': r.mime, 'Cache-Control': 'public, max-age=86400', ...SEC_HEADERS });
   res.end(req.method === 'HEAD' ? undefined : Buffer.from(r.data));
 }
-const partnerOut = (r) => ({ id: r.id, name: r.name, desc: r.descr, url: r.url, sort: r.sort, enabled: !!r.enabled, clicks: r.clicks, img: imgVer('app-' + r.id) });
+const PARTNER_WAIT_MS = num(env.PARTNER_WAIT_MS, 15000); // the user must be away for a moment before the reward can be claimed
+const partnerOut = (r) => ({ id: r.id, name: r.name, desc: r.descr, url: r.url, sort: r.sort, enabled: !!r.enabled, clicks: r.clicks, img: imgVer('app-' + r.id), reward: r.reward, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', claimed: q('SELECT COUNT(*) n FROM partner_claims WHERE partner_id=? AND claimed_at>0').get(r.id).n });
 function readPartner(b, cur) {
   const out = { ...cur };
   if (b.name !== undefined) { out.name = String(b.name).trim().slice(0, 40); }
@@ -1356,25 +1360,27 @@ function readPartner(b, cur) {
   if (b.url !== undefined) { out.url = String(b.url).trim(); if (!isHttps(out.url) || out.url.length > 300) fail(400, 'BAD_URL'); }
   if (b.sort !== undefined) { const n = Number(b.sort); if (!Number.isSafeInteger(n) || n < 0 || n > 999) fail(400, 'BAD_AMOUNT'); out.sort = n; }
   if (b.enabled !== undefined) out.enabled = b.enabled ? 1 : 0;
+  if (b.reward_type !== undefined) out.reward_type = b.reward_type === 'coins' ? 'coins' : 'stars';
+  if (b.reward_m !== undefined) { const n = Number(b.reward_m); if (!Number.isSafeInteger(n) || n < 0 || n > 1e6) fail(400, 'BAD_AMOUNT'); out.reward = n; }
   if (!out.name) fail(400, 'BAD_NAME');
   return out;
 }
 H_.adminPartners = () => ({ items: q('SELECT * FROM partner_apps ORDER BY sort, id').all().map(partnerOut) });
 H_.adminPartnerCreate = (c) => tx(() => {
   if (q('SELECT COUNT(*) n FROM partner_apps').get().n >= 30) fail(400, 'TOO_MANY');
-  const d = readPartner(c.body, { name: '', descr: '', url: '', sort: 0, enabled: 1 }); if (!d.url) fail(400, 'BAD_URL');
-  const id = Number(q('INSERT INTO partner_apps(name,descr,url,sort,enabled,created_at) VALUES(?,?,?,?,?,?)').run(d.name, d.descr, d.url, d.sort, d.enabled, now()).lastInsertRowid);
+  const d = readPartner(c.body, { name: '', descr: '', url: '', sort: 0, enabled: 1, reward: 0, reward_type: 'stars' }); if (!d.url) fail(400, 'BAD_URL');
+  const id = Number(q('INSERT INTO partner_apps(name,descr,url,sort,enabled,created_at,reward,reward_type) VALUES(?,?,?,?,?,?,?,?)').run(d.name, d.descr, d.url, d.sort, d.enabled, now(), d.reward, d.reward_type).lastInsertRowid);
   logAdmin('partner_create', String(id), d.name); return { ok: true, id };
 });
 H_.adminPartnerUpdate = (c) => tx(() => {
   const cur = q('SELECT * FROM partner_apps WHERE id=?').get(+c.params.id); if (!cur) fail(404, 'NOT_FOUND');
   const d = readPartner(c.body, cur);
-  q('UPDATE partner_apps SET name=?,descr=?,url=?,sort=?,enabled=? WHERE id=?').run(d.name, d.descr, d.url, d.sort, d.enabled, cur.id);
+  q('UPDATE partner_apps SET name=?,descr=?,url=?,sort=?,enabled=?,reward=?,reward_type=? WHERE id=?').run(d.name, d.descr, d.url, d.sort, d.enabled, d.reward, d.reward_type, cur.id);
   logAdmin('partner_update', String(cur.id), d.name); return { ok: true };
 });
 H_.adminPartnerDelete = (c) => tx(() => {
   const id = +c.params.id; if (!q('SELECT 1 FROM partner_apps WHERE id=?').get(id)) fail(404, 'NOT_FOUND');
-  q('DELETE FROM partner_apps WHERE id=?').run(id); q('DELETE FROM images WHERE id=?').run('app-' + id); logAdmin('partner_delete', String(id)); return { ok: true };
+  q('DELETE FROM partner_apps WHERE id=?').run(id); q('DELETE FROM partner_claims WHERE partner_id=?').run(id); q('DELETE FROM images WHERE id=?').run('app-' + id); logAdmin('partner_delete', String(id)); return { ok: true };
 });
 H_.adminPartnerImage = (c) => tx(() => {
   const id = +c.params.id; if (!q('SELECT 1 FROM partner_apps WHERE id=?').get(id)) fail(404, 'NOT_FOUND');
@@ -1382,8 +1388,27 @@ H_.adminPartnerImage = (c) => tx(() => {
 });
 H_.partnerClick = (c) => {
   const r = q('SELECT url FROM partner_apps WHERE id=? AND enabled=1').get(+c.params.id); if (!r) fail(404, 'NOT_FOUND');
-  q('UPDATE partner_apps SET clicks=clicks+1 WHERE id=?').run(+c.params.id); return { url: r.url };
+  q('UPDATE partner_apps SET clicks=clicks+1 WHERE id=?').run(+c.params.id);
+  q('INSERT OR IGNORE INTO partner_claims(user_id,partner_id,clicked_at) VALUES(?,?,?)').run(c.user.id, +c.params.id, now()); // first click starts the wait timer
+  return { url: r.url, state: buildState(c.user.id) };
 };
+H_.partnerClaim = (c) => tx(() => {
+  const id = +c.params.id; const t = now();
+  const p = q('SELECT * FROM partner_apps WHERE id=? AND enabled=1').get(id); if (!p) fail(404, 'NOT_FOUND');
+  const row = q('SELECT * FROM partner_claims WHERE user_id=? AND partner_id=?').get(c.user.id, id);
+  if (!row) fail(400, 'BAD_SESSION');
+  if (row.claimed_at) fail(409, 'ALREADY_DONE');
+  if (!(p.reward > 0)) fail(400, 'NOT_FOUND');
+  if (t - row.clicked_at < PARTNER_WAIT_MS) fail(429, 'TOO_EARLY');
+  q('UPDATE partner_claims SET claimed_at=? WHERE user_id=? AND partner_id=? AND claimed_at=0').run(t, c.user.id, id);
+  if (p.reward_type === 'coins') {
+    q('UPDATE users SET coins=coins+? WHERE id=?').run(p.reward, c.user.id);
+    q('INSERT INTO coin_ledger(user_id,kind,amount,ref,created_at) VALUES(?,?,?,?,?)').run(c.user.id, 'partner', p.reward, 'app' + id, t);
+    return { reward: p.reward, coins: true, state: buildState(c.user.id) };
+  }
+  credit(c.user.id, 'partner', p.reward, 'app' + id); // no referral commission on partner rewards
+  return { reward: p.reward, state: buildState(c.user.id) };
+});
 H_.adminSettings = (c) => {
   if (c.body.spinAdUrl !== undefined) { const u = String(c.body.spinAdUrl).trim(); if (u && !isHttps(u)) fail(400, 'BAD_URL'); SETTINGS.spinAdUrl = u; saveSetting('spinAdUrl', u); }
   for (const [k, f] of [['notifOn', 'on'], ['notifDaily', 'daily'], ['notifRisk', 'risk'], ['notifAdRest', 'adRest'], ['notifNewSub', 'newSub']]) if (c.body[k] !== undefined) { NOTIF[f] = !!c.body[k]; saveSetting('notif_' + f, NOTIF[f] ? '1' : '0'); }
@@ -1643,6 +1668,7 @@ const ROUTES = [
   ['POST', /^\/api\/admin\/partners\/(?<id>\d+)\/delete$/, H_.adminPartnerDelete, 'admin'],
   ['POST', /^\/api\/admin\/partners\/(?<id>\d+)\/image$/, H_.adminPartnerImage, 'admin'],
   ['POST', /^\/api\/partner\/(?<id>\d+)\/click$/, H_.partnerClick, 'user'],
+  ['POST', /^\/api\/partner\/(?<id>\d+)\/claim$/, H_.partnerClaim, 'user'],
   ['POST', /^\/api\/admin\/tasks$/, H_.adminTaskCreate, 'admin'],
   ['POST', /^\/api\/admin\/tasks\/(?<key>[a-z]+\d+)$/, H_.adminTaskUpdate, 'admin'],
   ['POST', /^\/api\/admin\/tasks\/(?<key>[a-z]+\d+)\/delete$/, H_.adminTaskDelete, 'admin'],
@@ -1668,7 +1694,7 @@ const ROUTES = [
 
 async function handleApi(req, res, url) {
   const ip = clientIp(req);
-  if (limited(`ip:${ip}`, 300, 60000)) fail(429, 'RATE_LIMIT');
+  if (limited(`ip:${ip}`, num(env.IP_RATE_PER_MIN, 300), 60000)) fail(429, 'RATE_LIMIT');
   const route = ROUTES.find(([m, re]) => m === req.method && re.test(url.pathname));
   if (!route) fail(404, 'NOT_FOUND');
   const [method, re, handler, auth] = route;
