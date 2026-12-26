@@ -256,17 +256,18 @@
   // ───────── images + partner apps ─────────
   function shrinkImage(file) { // → data URL (JPEG ≤ 512px, ≤ ~190 KB)
     return new Promise((resolve, reject) => {
-      const url = URL.createObjectURL(file); const im = new Image();
+      const fr = new FileReader(); const im = new Image(); // data: URLs (a blob: URL would be blocked by the page's CSP)
+      fr.onerror = () => reject(new Error('خواندن فایل ممکن نشد'));
+      fr.onload = () => { im.src = fr.result; };
       im.onload = () => {
-        URL.revokeObjectURL(url);
         const k = Math.min(1, 512 / Math.max(im.width, im.height)); const cv = document.createElement('canvas');
         cv.width = Math.max(1, Math.round(im.width * k)); cv.height = Math.max(1, Math.round(im.height * k));
         const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(im, 0, 0, cv.width, cv.height);
         for (const qlt of [0.85, 0.7, 0.55, 0.4]) { const d = cv.toDataURL('image/jpeg', qlt); if (d.length * 0.75 < 190 * 1024) return resolve(d); }
         reject(new Error('حجم تصویر زیاد است'));
       };
-      im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('تصویر نامعتبر است')); };
-      im.src = url;
+      im.onerror = () => reject(new Error('این فرمت تصویر پشتیبانی نمی‌شود؛ JPG یا PNG انتخاب کنید'));
+      fr.readAsDataURL(file);
     });
   }
   // image chooser: returns { node, state } — state.data (new data URL) / state.remove (true)
@@ -280,6 +281,7 @@
   }
   const applyImage = (path, st) => (st.data ? api(path, { data: st.data }) : st.remove ? api(path, { remove: true }) : Promise.resolve());
 
+  const rewardM = (v, type) => (type === 'coins' ? Math.round(parseFloat(v) || 0) : Math.round((parseFloat(v) || 0) * 1000));
   async function loadPartners() {
     const r = await guard(() => api('/api/admin/partners')); if (!r) return;
     const form = $('paForm'); form.replaceChildren();
@@ -288,26 +290,31 @@
     const ds = mk('توضیح کوتاه', '200px'); ds.maxLength = 120;
     const ur = mk('https://t.me/...?startapp=...', '260px', 'ltr');
     const so = mk('ترتیب', '60px', 'ltr'); so.type = 'number'; so.value = '0';
+    const rw = mk('پاداش', '70px', 'ltr'); rw.type = 'number'; rw.min = '0'; rw.step = 'any'; rw.value = '0';
+    const rt = el('select'); [['stars', '⭐ استارز'], ['coins', '🪙 سکه']].forEach(([v, n]) => { const o = el('option', '', n); o.value = v; rt.append(o); });
     const pk = imagePicker('');
     const add = btn('➕ افزودن', 'good', async () => {
-      const c = await guard(() => api('/api/admin/partners', { name: nm.value.trim(), desc: ds.value.trim(), url: ur.value.trim(), sort: parseInt(so.value, 10) || 0 })); if (!c) return;
+      const c = await guard(() => api('/api/admin/partners', { name: nm.value.trim(), desc: ds.value.trim(), url: ur.value.trim(), sort: parseInt(so.value, 10) || 0, reward_type: rt.value, reward_m: rewardM(rw.value, rt.value) })); if (!c) return;
       await guard(() => applyImage('/api/admin/partners/' + c.id + '/image', pk.state)); toast('اضافه شد', 'good'); loadPartners();
     });
-    const line = el('div', 'filters'); line.append(nm, ds, ur, so, pk.node, add); form.append(line);
+    const line = el('div', 'filters'); line.append(nm, ds, ur, so, rw, rt, pk.node, add); form.append(line);
     const rows = r.items.map((p) => {
       const n = mk('', '140px'); n.value = p.name; n.maxLength = 40; const d = mk('', '180px'); d.value = p.desc; d.maxLength = 120;
       const u = mk('', '220px', 'ltr'); u.value = p.url; const s = mk('', '55px', 'ltr'); s.type = 'number'; s.value = p.sort;
       const on = el('input'); on.type = 'checkbox'; on.checked = p.enabled;
+      const rw2 = mk('', '70px', 'ltr'); rw2.type = 'number'; rw2.min = '0'; rw2.step = 'any'; rw2.value = p.rewardType === 'coins' ? p.reward : p.reward / 1000;
+      const rt2 = el('select'); [['stars', '⭐'], ['coins', '🪙']].forEach(([v, n]) => { const o = el('option', '', n); o.value = v; if (v === p.rewardType) o.selected = true; rt2.append(o); });
+      const rwBox = el('span'); rwBox.append(rw2, rt2);
       const pic = imagePicker(p.img ? '/img/app-' + p.id + '?v=' + p.img : '');
       const save = btn('💾 ذخیره', 'good', async () => {
-        if (!(await guard(() => api('/api/admin/partners/' + p.id, { name: n.value.trim(), desc: d.value.trim(), url: u.value.trim(), sort: parseInt(s.value, 10) || 0, enabled: on.checked })))) return;
+        if (!(await guard(() => api('/api/admin/partners/' + p.id, { name: n.value.trim(), desc: d.value.trim(), url: u.value.trim(), sort: parseInt(s.value, 10) || 0, enabled: on.checked, reward_type: rt2.value, reward_m: rewardM(rw2.value, rt2.value) })))) return;
         await guard(() => applyImage('/api/admin/partners/' + p.id + '/image', pic.state)); toast('ذخیره شد', 'good'); loadPartners();
       });
       const del = btn('🗑', 'bad', async () => { if (!confirm('این اپ حذف شود؟')) return; if (await guard(() => api('/api/admin/partners/' + p.id + '/delete', {}))) { toast('حذف شد', 'good'); loadPartners(); } });
       const act = el('span'); act.append(save, del);
-      return [n, d, u, s, on, pic.node, num(String(p.clicks), 'gold'), act];
+      return [n, d, u, s, rwBox, on, pic.node, num(p.clicks + ' / ' + p.claimed, 'gold'), act];
     });
-    $('paTable').replaceChildren(table(['نام', 'توضیح', 'لینک', 'ترتیب', 'فعال', 'تصویر', 'کلیک', 'مدیریت'], rows));
+    $('paTable').replaceChildren(table(['نام', 'توضیح', 'لینک', 'ترتیب', 'پاداش (یک‌بار برای هر کاربر)', 'فعال', 'تصویر', 'کلیک / دریافت', 'مدیریت'], rows));
   }
 
   // ───────── ads & channels ─────────

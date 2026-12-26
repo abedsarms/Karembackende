@@ -970,3 +970,8 @@ body.loading .container, body.loading .bottom-nav { visibility: hidden; }
 .partner-txt { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .partner-txt small { color: var(--hint-color); font-size: 11px; }
 .partner-card .ob-go { font-size: 22px; opacity: .7; }
+
+.partner-wrap { margin: 0 0 8px; }
+.partner-wrap .partner-card { margin: 0; }
+.partner-claim { margin-top: 6px; width: 100%; }
+.partner-done { font-size: 18px; }

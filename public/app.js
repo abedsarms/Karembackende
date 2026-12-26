@@ -196,9 +196,18 @@
       if (p.img) { const im = el('img', 'partner-ico'); im.alt = ''; im.src = '/img/app-' + p.id + '?v=' + p.img; im.addEventListener('error', () => im.remove()); b.append(im); }
       else b.append(el('span', 'partner-ico ph', '🎮'));
       const tx = el('span', 'partner-txt'); tx.append(el('b', '', p.name)); if (p.desc) tx.append(el('small', '', p.desc));
-      b.append(tx, el('span', 'ob-go', '›'));
-      b.addEventListener('click', async () => { try { const r = await api('/api/partner/' + p.id + '/click', {}); openUrl(r.url); } catch (e) { /* ignore */ } });
-      host.append(b);
+      b.append(tx);
+      if (p.reward > 0 && p.st !== 2) { const bd = el('span', 'reward-badge' + (p.rewardType === 'coins' ? ' coin' : '')); bd.textContent = (p.rewardType === 'coins' ? '🪙 ' + p.reward : '⭐ ' + fmt(p.reward)); b.append(bd); }
+      else if (p.st === 2) b.append(el('span', 'partner-done', '✅'));
+      b.append(el('span', 'ob-go', '›'));
+      b.addEventListener('click', async () => { try { const r = await api('/api/partner/' + p.id + '/click', {}); if (r.state) applyState(r.state); openUrl(r.url); } catch (e) { toast(errText(e)); } });
+      const wrapP = el('div', 'partner-wrap'); wrapP.append(b);
+      if (p.reward > 0 && p.st === 1) {
+        const cb = el('button', 'btn-green partner-claim', tr('partnerClaim')); cb.type = 'button';
+        cb.addEventListener('click', async () => { cb.disabled = true; try { const r = await api('/api/partner/' + p.id + '/claim', {}); applyState(r.state); toast(tr('partnerGot')); } catch (e) { toast(errText(e)); cb.disabled = false; } });
+        wrapP.append(cb);
+      }
+      host.append(wrapP);
     }
   }
   function setMsg(key, cls, text) { ui[key] = ui[key] || {}; ui[key].cls = cls; ui[key].msg = text; }

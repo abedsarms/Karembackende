@@ -274,3 +274,8 @@ Object.assign(window.I18N.en, {"partnersTitle": "🤝 Partner apps"});
 Object.assign(window.I18N.fa, {"partnersTitle": "🤝 اپ‌های همکار"});
 Object.assign(window.I18N.ar, {"partnersTitle": "🤝 تطبيقات شريكة"});
 Object.assign(window.I18N.ru, {"partnersTitle": "🤝 Приложения-партнёры"});
+
+Object.assign(window.I18N.en, {"partnerClaim": "✅ Claim reward", "partnerGot": "🎉 Reward received"});
+Object.assign(window.I18N.fa, {"partnerClaim": "✅ دریافت پاداش", "partnerGot": "🎉 پاداش دریافت شد"});
+Object.assign(window.I18N.ar, {"partnerClaim": "✅ استلام المكافأة", "partnerGot": "🎉 تم استلام المكافأة"});
+Object.assign(window.I18N.ru, {"partnerClaim": "✅ Получить награду", "partnerGot": "🎉 Награда получена"});
