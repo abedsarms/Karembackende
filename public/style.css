@@ -961,3 +961,12 @@ body.loading .container, body.loading .bottom-nav { visibility: hidden; }
 .order-st { font-weight: 700; white-space: nowrap; }
 .order-st.st-done, .order-st.st-running, .order-st.st-paid { color: #86efac; }
 .order-st.st-rejected { color: #fca5a5; }
+
+.task-img { display: block; width: 100%; max-height: 140px; object-fit: cover; border-radius: 12px; margin: 0 0 8px; background: rgba(255,255,255,.05); }
+.partners-title { margin: 14px 2px 8px; font-size: 15px; }
+.partner-card { width: 100%; display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 9px 12px; border-radius: 14px; border: 1px solid rgba(167, 139, 250, .45); background: linear-gradient(90deg, rgba(167, 139, 250, .16), rgba(59, 130, 246, .12)); color: #fff; font: inherit; cursor: pointer; text-align: start; }
+.partner-ico { width: 44px; height: 44px; border-radius: 12px; object-fit: cover; flex: none; }
+.partner-ico.ph { display: flex; align-items: center; justify-content: center; font-size: 24px; background: rgba(255,255,255,.08); }
+.partner-txt { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.partner-txt small { color: var(--hint-color); font-size: 11px; }
+.partner-card .ob-go { font-size: 22px; opacity: .7; }

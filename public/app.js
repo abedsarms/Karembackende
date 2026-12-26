@@ -138,7 +138,8 @@
     if (!$('coinBadgeIco').firstChild && window.LotteryArt) { $('coinBadgeIco').append(LotteryArt.coin(18)); $('lotCoinIco').append(LotteryArt.coin(20)); }
     $('walletBalance').textContent = fmt(S.balance) + ' ⭐';
     $('dailyRewardBadge').textContent = '⭐ ' + fmt(S.daily.reward + (S.daily.bonus || 0));
-    renderStreak(); { const o = S.config.order; $('orderRow').classList.toggle('hidden', !o); $('orderHome').classList.toggle('hidden', !o); }
+    renderStreak(); { const o = S.config.order; $('orderHome').classList.toggle('hidden', !o); }
+    renderPartners();
     { const d = S.daily; $('streakLine').textContent = d.streakOn === false ? '' : d.streak ? tr('streakLine', { n: d.streak, b: fmt(d.bonus || 0) }) : tr('streakStart');
       $('notifRow').classList.toggle('hidden', !S.config.notifAvail); $('notifChk').checked = !S.notifOff; }
     $('refDesc').innerHTML = rich(tr('refDesc', { n: S.config.refAdsNeeded, b: fmt(S.config.refBonus), p: S.config.refPct }));
@@ -176,12 +177,28 @@
       const claim = el('button'); claim.type = 'button'; claim.classList.add('hidden');
       const guide = el('div', 'task-guide');
       const msg = el('div', 'channel-status-msg'); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
-      card.append(head, play, claim, guide, msg);
+      const pic = el('img', 'task-img hidden'); pic.alt = ''; pic.decoding = 'async'; pic.loading = 'lazy'; pic.addEventListener('error', () => pic.classList.add('hidden'));
+      card.append(pic, head, play, claim, guide, msg);
       wrap.append(limit, card);
       if (t.type === 'ad') $('home-sec-ads').insertBefore(wrap, $('adsgBox')); else $('home-sec-sub').append(wrap); // the Adsgram / sponsored boxes stay at the end of the Ads section
       play.addEventListener('click', () => startTask(key));
       claim.addEventListener('click', () => claimTask(key));
-      cards[key] = { wrap, limit, name, badge, card, play, claim, guide, msg, type: t.type, n: Number(key.replace(/\D/g, '')) };
+      cards[key] = { wrap, limit, name, badge, card, pic, play, claim, guide, msg, type: t.type, n: Number(key.replace(/\D/g, '')) };
+    }
+  }
+  function renderPartners() {
+    const list = (S.config && S.config.partners) || []; const box = $('partnersBox'); if (!box) return;
+    box.classList.toggle('hidden', !list.length);
+    const sig = JSON.stringify(list); if (box.dataset.sig === sig) return; box.dataset.sig = sig;
+    const host = $('partnersList'); host.replaceChildren();
+    for (const p of list) {
+      const b = el('button', 'partner-card'); b.type = 'button';
+      if (p.img) { const im = el('img', 'partner-ico'); im.alt = ''; im.src = '/img/app-' + p.id + '?v=' + p.img; im.addEventListener('error', () => im.remove()); b.append(im); }
+      else b.append(el('span', 'partner-ico ph', '🎮'));
+      const tx = el('span', 'partner-txt'); tx.append(el('b', '', p.name)); if (p.desc) tx.append(el('small', '', p.desc));
+      b.append(tx, el('span', 'ob-go', '›'));
+      b.addEventListener('click', async () => { try { const r = await api('/api/partner/' + p.id + '/click', {}); openUrl(r.url); } catch (e) { /* ignore */ } });
+      host.append(b);
     }
   }
   function setMsg(key, cls, text) { ui[key] = ui[key] || {}; ui[key].cls = cls; ui[key].msg = text; }
@@ -190,6 +207,7 @@
     const c = cards[key]; if (!c || !S) return;
     const t = S.tasks[key]; const u = ui[key] || {}; const now = srvNow();
     c.name.textContent = tr(c.type === 'ad' ? 'adName' : 'subName', { n: c.n });
+    if (c.imgV !== (t.img || 0)) { c.imgV = t.img || 0; if (c.imgV) { c.pic.src = '/img/task-' + key + '?v=' + c.imgV; c.pic.classList.remove('hidden'); } else { c.pic.removeAttribute('src'); c.pic.classList.add('hidden'); } }
     const coins = t.rewardType === 'coins'; const sig = (coins ? 'c' : 's') + t.reward;
     if (c.badgeSig !== sig) { // reward badge: ⭐ for star tasks, coin icon + teal frame for coin tasks
       c.badgeSig = sig; c.badge.replaceChildren(); c.badge.classList.toggle('coin', coins); c.card.classList.toggle('coin-card', coins);
@@ -333,7 +351,6 @@
     openLotModal(tr('orderBtn'), nodes); loadMine();
   }
   if ($('orderHomeBtn')) $('orderHomeBtn').addEventListener('click', openOrder);
-  if ($('orderBtn')) $('orderBtn').addEventListener('click', () => { toggleModal(false); openOrder(); });
   if ($('helpBtn')) $('helpBtn').addEventListener('click', () => { toggleModal(false); openHelp(); });
   const termsLink = $('termsLink');
   if (termsLink) termsLink.addEventListener('click', (e) => { if (tg && tg.openLink) { e.preventDefault(); tg.openLink(location.origin + '/terms.html'); } });

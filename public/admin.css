@@ -90,3 +90,7 @@ a.btn { text-decoration: none; display: inline-block; }
 .subpane { display: none; } .subpane.active { display: block; }
 .sp-t { margin: 0; font-size: 16px; }
 #subsSummary { white-space: pre-line; line-height: 1.9; }
+
+.imgpick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.imgprev { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; background: rgba(255,255,255,.06); }
+.imgprev.hidden { display: none; }

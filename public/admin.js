@@ -13,7 +13,7 @@
   const when = (ms) => (ms ? new Date(ms).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'short', timeStyle: 'short' }) : '—');
   const ago = (ms) => { if (!ms) return '—'; const s = Math.max(0, (Date.now() - ms) / 1000); if (s < 90) return 'همین الان'; if (s < 5400) return Math.round(s / 60) + ' دقیقه پیش'; if (s < 129600) return Math.round(s / 3600) + ' ساعت پیش'; return Math.round(s / 86400) + ' روز پیش'; };
   const KIND = { ad: 'تبلیغ', sub: 'عضویت کانال', daily: 'پاداش روزانه', ref_bonus: 'بونوس رفرال', ref_commission: 'کمیسیون رفرال', captcha: 'کپچا', spin: 'گردونه', league_prize: 'جایزه لیگ', withdraw: 'برداشت', refund: 'بازگشت برداشت', sub_penalty: 'جریمه ترک کانال', debt_repay: 'پرداخت بدهی', admin_adjust: 'اصلاح دستی', lottery_prize: 'جایزه قرعه‌کشی', lottery_consolation: 'جایزه تسلیت قرعه‌کشی' };
-  const ERR = { UNAUTHORIZED: 'توکن نادرست است.', FORBIDDEN: 'IP شما مجاز نیست.', RATE_LIMIT: 'تلاش بیش از حد؛ چند دقیقه بعد دوباره امتحان کنید.', NOT_FOUND: 'پیدا نشد.', ALREADY_DONE: 'قبلاً تعیین تکلیف شده.', BAD_AMOUNT: 'مقدار نامعتبر است.', INSUFFICIENT: 'موجودی کاربر کافی نیست.', REASON_REQUIRED: 'دلیل لازم است.', NOT_CONFIGURED: 'بات تنظیم نشده.', BAD_URL: 'لینک باید معتبر باشد و با https:// شروع شود.', BAD_CHANNEL: 'کانال باید به شکل @username یا آیدی عددی (‎-100…‎) باشد.', DUPLICATE: 'این کانال قبلاً ثبت شده است.', CHANNEL_LOCKED: 'کانال بعد از ثبت قابل تغییر نیست؛ یک تسک جدید بسازید و این یکی را غیرفعال کنید.', NO_POSTBACK_SECRET: 'برای تایید با پست‌بک ابتدا ADS_POSTBACK_SECRET را در .env تنظیم کنید.', BAD_TASK: 'نوع تسک نامعتبر است.', TG_ERROR: 'ارتباط با تلگرام ناموفق بود.', DISABLED: 'این بخش غیرفعال است.' };
+  const ERR = { UNAUTHORIZED: 'توکن نادرست است.', FORBIDDEN: 'IP شما مجاز نیست.', RATE_LIMIT: 'تلاش بیش از حد؛ چند دقیقه بعد دوباره امتحان کنید.', NOT_FOUND: 'پیدا نشد.', ALREADY_DONE: 'قبلاً تعیین تکلیف شده.', BAD_AMOUNT: 'مقدار نامعتبر است.', INSUFFICIENT: 'موجودی کاربر کافی نیست.', REASON_REQUIRED: 'دلیل لازم است.', NOT_CONFIGURED: 'بات تنظیم نشده.', BAD_URL: 'لینک باید معتبر باشد و با https:// شروع شود.', BAD_CHANNEL: 'کانال باید به شکل @username یا آیدی عددی (‎-100…‎) باشد.', DUPLICATE: 'این کانال قبلاً ثبت شده است.', CHANNEL_LOCKED: 'کانال بعد از ثبت قابل تغییر نیست؛ یک تسک جدید بسازید و این یکی را غیرفعال کنید.', NO_POSTBACK_SECRET: 'برای تایید با پست‌بک ابتدا ADS_POSTBACK_SECRET را در .env تنظیم کنید.', BAD_TASK: 'نوع تسک نامعتبر است.', TG_ERROR: 'ارتباط با تلگرام ناموفق بود.', DISABLED: 'این بخش غیرفعال است.', BAD_IMAGE: 'تصویر نامعتبر است (فقط JPG / PNG / WEBP).', IMAGE_TOO_LARGE: 'حجم تصویر زیاد است (حداکثر ۲۰۰ کیلوبایت).', BAD_NAME: 'نام لازم است.', TOO_MANY: 'تعداد مجاز پر شده است.' };
   const userLabel = (u) => (u.first_name || u.username || String(u.id)) + (u.username ? ' @' + u.username : '');
 
   let toastT = 0;
@@ -64,7 +64,7 @@
     current = name;
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name));
-    ({ dash: loadDash, users: () => loadUsers(0), wd: loadWd, ads: loadAds, settings: loadAds, wheel: loadWheel, lot: loadLot, act: loadAct, log: loadLog, ao: loadAdOrders })[name]();
+    ({ dash: loadDash, users: () => loadUsers(0), wd: loadWd, ads: loadAds, settings: loadAds, wheel: loadWheel, lot: loadLot, act: loadAct, log: loadLog, ao: loadAdOrders, pa: loadPartners })[name]();
   }
   $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button[data-tab]'); if (b) loadTab(b.dataset.tab); });
 
@@ -253,6 +253,63 @@
   }
   $('aoStatus').addEventListener('change', loadAdOrders);
 
+  // ───────── images + partner apps ─────────
+  function shrinkImage(file) { // → data URL (JPEG ≤ 512px, ≤ ~190 KB)
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file); const im = new Image();
+      im.onload = () => {
+        URL.revokeObjectURL(url);
+        const k = Math.min(1, 512 / Math.max(im.width, im.height)); const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(im.width * k)); cv.height = Math.max(1, Math.round(im.height * k));
+        const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(im, 0, 0, cv.width, cv.height);
+        for (const qlt of [0.85, 0.7, 0.55, 0.4]) { const d = cv.toDataURL('image/jpeg', qlt); if (d.length * 0.75 < 190 * 1024) return resolve(d); }
+        reject(new Error('حجم تصویر زیاد است'));
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('تصویر نامعتبر است')); };
+      im.src = url;
+    });
+  }
+  // image chooser: returns { node, state } — state.data (new data URL) / state.remove (true)
+  function imagePicker(curSrc) {
+    const state = { data: '', remove: false }; const box = el('div', 'imgpick');
+    const prev = el('img', 'imgprev'); prev.alt = ''; if (curSrc) prev.src = curSrc; else prev.classList.add('hidden');
+    const inp = el('input'); inp.type = 'file'; inp.accept = 'image/jpeg,image/png,image/webp';
+    const rm = btn('🗑 حذف تصویر', '', async () => { state.data = ''; state.remove = true; prev.classList.add('hidden'); inp.value = ''; });
+    inp.addEventListener('change', async () => { const f = inp.files[0]; if (!f) return; try { state.data = await shrinkImage(f); state.remove = false; prev.src = state.data; prev.classList.remove('hidden'); } catch (e) { toast(e.message, 'bad'); inp.value = ''; } });
+    box.append(prev, inp, rm); return { node: box, state };
+  }
+  const applyImage = (path, st) => (st.data ? api(path, { data: st.data }) : st.remove ? api(path, { remove: true }) : Promise.resolve());
+
+  async function loadPartners() {
+    const r = await guard(() => api('/api/admin/partners')); if (!r) return;
+    const form = $('paForm'); form.replaceChildren();
+    const mk = (ph, w, dir) => { const i = el('input'); i.placeholder = ph; i.style.width = w; if (dir) i.dir = dir; return i; };
+    const nm = mk('نام اپ (مثلاً GRAM 2048)', '170px'); nm.maxLength = 40;
+    const ds = mk('توضیح کوتاه', '200px'); ds.maxLength = 120;
+    const ur = mk('https://t.me/...?startapp=...', '260px', 'ltr');
+    const so = mk('ترتیب', '60px', 'ltr'); so.type = 'number'; so.value = '0';
+    const pk = imagePicker('');
+    const add = btn('➕ افزودن', 'good', async () => {
+      const c = await guard(() => api('/api/admin/partners', { name: nm.value.trim(), desc: ds.value.trim(), url: ur.value.trim(), sort: parseInt(so.value, 10) || 0 })); if (!c) return;
+      await guard(() => applyImage('/api/admin/partners/' + c.id + '/image', pk.state)); toast('اضافه شد', 'good'); loadPartners();
+    });
+    const line = el('div', 'filters'); line.append(nm, ds, ur, so, pk.node, add); form.append(line);
+    const rows = r.items.map((p) => {
+      const n = mk('', '140px'); n.value = p.name; n.maxLength = 40; const d = mk('', '180px'); d.value = p.desc; d.maxLength = 120;
+      const u = mk('', '220px', 'ltr'); u.value = p.url; const s = mk('', '55px', 'ltr'); s.type = 'number'; s.value = p.sort;
+      const on = el('input'); on.type = 'checkbox'; on.checked = p.enabled;
+      const pic = imagePicker(p.img ? '/img/app-' + p.id + '?v=' + p.img : '');
+      const save = btn('💾 ذخیره', 'good', async () => {
+        if (!(await guard(() => api('/api/admin/partners/' + p.id, { name: n.value.trim(), desc: d.value.trim(), url: u.value.trim(), sort: parseInt(s.value, 10) || 0, enabled: on.checked })))) return;
+        await guard(() => applyImage('/api/admin/partners/' + p.id + '/image', pic.state)); toast('ذخیره شد', 'good'); loadPartners();
+      });
+      const del = btn('🗑', 'bad', async () => { if (!confirm('این اپ حذف شود؟')) return; if (await guard(() => api('/api/admin/partners/' + p.id + '/delete', {}))) { toast('حذف شد', 'good'); loadPartners(); } });
+      const act = el('span'); act.append(save, del);
+      return [n, d, u, s, on, pic.node, num(String(p.clicks), 'gold'), act];
+    });
+    $('paTable').replaceChildren(table(['نام', 'توضیح', 'لینک', 'ترتیب', 'فعال', 'تصویر', 'کلیک', 'مدیریت'], rows));
+  }
+
   // ───────── ads & channels ─────────
   let adsData = null; let rates = null;
   const rewardTxt = (t) => (t.rewardType === 'coins' ? t.reward + ' 🪙' : stars(t.reward) + ' ⭐');
@@ -357,6 +414,8 @@
         form.append(lb); oRegen = check('ساخت لینک جدید و باطل‌کردن لینک قبلی (با ذخیره)', false);
       }
     }
+    let imgPick = null;
+    if (isSub) { form.append(el('div', 'hintbox', '🖼 بنر / تصویر کانال (اختیاری، JPG/PNG/WEBP؛ خودکار کوچک می‌شود). در کارت تسک داخل اپ نمایش داده می‌شود.')); imgPick = imagePicker(t && t.img ? '/img/task-' + t.key + '?v=' + t.img : ''); form.append(imgPick.node); }
     const enabled = check('فعال (برای کاربران نمایش داده شود)', t ? t.enabled : true);
     if (!isSub) { const h = el('div', 'hintbox'); h.append('لینک پست‌بک برای شبکه‌ی تبلیغاتی: '); const c = el('code', '', adsData && adsData.postbackTemplate ? adsData.postbackTemplate : 'ابتدا ADS_POSTBACK_SECRET را در .env تنظیم کنید'); h.append(c, el('br'), 'رویداد کلیک: همان لینک با ', el('code', '', '&event=click')); form.append(h); }
     const save = el('button', 'btn primary', isNew ? 'افزودن' : 'ذخیره'); save.type = 'submit'; form.append(save);
@@ -366,7 +425,8 @@
       if (isSub) { b.orderTarget = parseInt(oT.value, 10) || 0; b.orderStay = parseInt(oStay.value, 10) || 0; b.orderPrice = parseFloat(oP.value) || 0; b.orderPaid = parseFloat(oPaid.value) || 0; b.orderOwner = oO.value.trim(); if (oRegen && oRegen.checked) b.orderRegen = true; }
       if (!isSub) { b.click = click.checked; b.postback = postback.checked; b.maxCount = parseInt(maxc.value, 10) || 0; b.windowH = parseInt(winh.value, 10) || 0; }
       if (isNew) { b.type = type; if (isSub) b.channel = channel.value.trim(); } else if (isSub && !t.channel) b.channel = channel.value.trim();
-      if (await guard(() => api(isNew ? '/api/admin/tasks' : '/api/admin/tasks/' + t.key, b))) { toast('ذخیره شد', 'good'); drawer.classList.add('hidden'); loadAds(); }
+      const sv = await guard(() => api(isNew ? '/api/admin/tasks' : '/api/admin/tasks/' + t.key, b));
+      if (sv) { if (imgPick) { const k = isNew ? sv.key : t.key; if (!(await guard(() => applyImage('/api/admin/tasks/' + k + '/image', imgPick.state)))) { loadAds(); return; } } toast('ذخیره شد', 'good'); drawer.classList.add('hidden'); loadAds(); }
     });
     body.append(form);
     if (!isNew) {

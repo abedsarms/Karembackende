@@ -269,3 +269,8 @@ Object.assign(window.I18N.en, {"guideStay": "🕒 Stay in the channel at least {
 Object.assign(window.I18N.fa, {"guideStay": "🕒 حداقل {d} روز در کانال بمانید.", "stayClaimed": "🕒 حداقل {d} روز بمانید؛ در غیر این صورت پاداش کسر می‌شود."});
 Object.assign(window.I18N.ar, {"guideStay": "🕒 ابقَ في القناة {d} أيام على الأقل.", "stayClaimed": "🕒 ابقَ {d} أيام على الأقل وإلا تُسترد المكافأة."});
 Object.assign(window.I18N.ru, {"guideStay": "🕒 Оставайтесь в канале не менее {d} дн.", "stayClaimed": "🕒 Оставайтесь не менее {d} дн., иначе награда будет списана."});
+
+Object.assign(window.I18N.en, {"partnersTitle": "🤝 Partner apps"});
+Object.assign(window.I18N.fa, {"partnersTitle": "🤝 اپ‌های همکار"});
+Object.assign(window.I18N.ar, {"partnersTitle": "🤝 تطبيقات شريكة"});
+Object.assign(window.I18N.ru, {"partnersTitle": "🤝 Приложения-партнёры"});
