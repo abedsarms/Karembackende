@@ -308,3 +308,7 @@ Object.assign(window.I18N.en, {"stayD1":"1 day","stayH1":"1 hour","annClose":"Cl
 Object.assign(window.I18N.fa, {"stayD1":"۱ روز","stayH1":"۱ ساعت","annClose":"بستن","annOk":"باشه"});
 Object.assign(window.I18N.ar, {"stayD1":"يوم واحد","stayH1":"ساعة واحدة","annClose":"إغلاق","annOk":"حسناً"});
 Object.assign(window.I18N.ru, {"stayD1":"1 дн.","stayH1":"1 ч.","annClose":"Закрыть","annOk":"ОК"});
+Object.assign(window.I18N.en, {gigaTitle: '🎬 Watch another ad'});
+Object.assign(window.I18N.fa, {gigaTitle: '🎬 تماشای تبلیغ دیگر'});
+Object.assign(window.I18N.ar, {gigaTitle: '🎬 شاهد إعلاناً آخر'});
+Object.assign(window.I18N.ru, {gigaTitle: '🎬 Ещё одна реклама'});

@@ -110,6 +110,7 @@
                     <button type="button" data-sub="sp-subs">🔔 کانال‌های عضویت</button>
                     <button type="button" data-sub="sp-limits">⏱ محدودیت تسک‌ها</button>
                     <button type="button" data-sub="sp-adsg">📺 Adsgram</button>
+                    <button type="button" data-sub="sp-giga">🎬 GigaPub</button>
                     <button type="button" data-sub="sp-tads">🛰 TADS</button>
                 </div>
                 <div class="subpane active" id="sp-ads">
@@ -158,6 +159,18 @@
                     <label>سقف تعداد تبلیغ در ۲۴ ساعت برای هر کاربر<input id="setAdsgDaily" type="number" min="0" max="1000" dir="ltr"></label>
                     <label>حداقل زمان تماشا قبل از پرداخت پاداش (ثانیه؛ ضد تقلب)<input id="setAdsgMin" type="number" min="0" max="120" dir="ltr"></label>
                     <label class="chk"><input id="setAdsgDebug" type="checkbox"> حالت عیب‌یابی (در خطا دلیل را به کاربر نشان می‌دهد؛ بعد از راه‌اندازی خاموش کنید)</label>
+                        <button class="btn primary" type="submit">ذخیره</button>
+                    </form>
+                </div>
+                <div class="subpane" id="sp-giga">
+                    <form id="fGiga" class="card form-grid" data-sec="fGiga">
+                    <label class="chk"><input id="setGigaOn" type="checkbox"> فعال (نمایش کارت «تماشای تبلیغ دیگر» در صفحه‌ی اصلی)</label>
+                    <label>Project ID / شناسه مینی‌اپ در GigaPub (مثلاً 10011)<input id="setGigaId" type="text" dir="ltr" placeholder="10011"></label>
+                    <label>نوع پاداش<select id="setGigaType"><option value="coins">🪙 سکه</option><option value="stars">⭐ استارز</option></select></label>
+                    <label>مقدار پاداش هر تبلیغ (اگر سکه: تعداد سکه، اگر استارز: مقدار ⭐ مثل 0.02)<input id="setGigaReward" type="number" step="0.001" min="0" dir="ltr"></label>
+                    <label>حداقل فاصله بین دو تبلیغ برای هر کاربر (ثانیه)<input id="setGigaCooldown" type="number" min="0" max="86400" dir="ltr"></label>
+                    <label>سقف تعداد تبلیغ در ۲۴ ساعت برای هر کاربر<input id="setGigaDaily" type="number" min="0" max="1000" dir="ltr"></label>
+                    <label>حداقل زمان تماشا قبل از پرداخت پاداش (ثانیه؛ ضد تقلب)<input id="setGigaMin" type="number" min="0" max="120" dir="ltr"></label>
                         <button class="btn primary" type="submit">ذخیره</button>
                     </form>
                 </div>

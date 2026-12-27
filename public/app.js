@@ -127,7 +127,7 @@
   // ───────── state ─────────
   function applyState(s) {
     S = s; offset = s.now - Date.now();
-    syncCards(); setupTads(); renderAdsg();
+    syncCards(); setupTads(); renderAdsg(); renderGiga();
     const wsig = JSON.stringify(s.config.wheel); if (wsig !== wheelSig) { wheelSig = wsig; drawWheel(); wheelDrawn = true; }
     renderAll();
   }
@@ -543,6 +543,32 @@
       applyState(r.state); haptic('success'); say(tr('adsgGot', { n: r.rtype === 'coins' ? r.reward + ' 🪙' : fmt(r.reward) + ' ⭐' }), 'ok');
     } catch (e) { say(e && e.code ? errText(e) : tr('adsgFail'), 'err'); if (S) refreshState(); } finally { adsgBusy = false; renderAdsg(); }
   }
+  // ───────── GigaPub rewarded ad (server hands out a one-time token, pays after the ad finished) ─────────
+  let gigaSdk = null; let gigaBusy = false;
+  const gigaLoad = (id) => gigaSdk || (gigaSdk = new Promise((res, rej) => { if (window.showGiga) return res(); const s = document.createElement('script'); s.src = 'https://ad.gigapub.tech/script?id=' + encodeURIComponent(id); s.onload = res; s.onerror = () => { gigaSdk = null; rej(new Error('sdk')); }; document.head.append(s); }));
+  function renderGiga() {
+    const cfg = S && S.giga; const box = $('gigaBox'); if (!box) return;
+    if (!cfg) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    $('gigaReward').textContent = cfg.rtype === 'coins' ? '🪙 ' + cfg.reward : '⭐ ' + fmt(cfg.reward);
+    const left = cfg.nextAt - srvNow(); const b = $('gigaBtn');
+    $('gigaInfo').textContent = tr('adsgLeft', { n: cfg.left, d: cfg.daily });
+    if (gigaBusy) return;
+    if (cfg.left <= 0) { b.disabled = true; b.textContent = tr('adsgDone'); }
+    else if (left > 0) { b.disabled = true; b.textContent = tr('dailyIn', { t: hms(left) }); }
+    else { b.disabled = false; b.textContent = tr('adsgBtn'); }
+  }
+  async function watchGiga() {
+    const cfg = S && S.giga; if (!cfg || gigaBusy) return; gigaBusy = true; const b = $('gigaBtn'); const st = $('gigaStatus'); b.disabled = true; st.className = 'channel-status-msg'; st.textContent = '';
+    const say = (m, cls) => { st.className = 'channel-status-msg ' + (cls || ''); st.textContent = m; };
+    try {
+      const { token } = await api('/api/giga/start', {});
+      await gigaLoad(cfg.id);
+      try { await window.showGiga(); } catch (r) { say(tr('adsgFail'), 'err'); return; } // GigaPub resolves the promise only after the ad was watched
+      const r = await api('/api/giga/claim', { token });
+      applyState(r.state); haptic('success'); say(tr('adsgGot', { n: r.rtype === 'coins' ? r.reward + ' 🪙' : fmt(r.reward) + ' ⭐' }), 'ok');
+    } catch (e) { say(e && e.code ? errText(e) : tr('adsgFail'), 'err'); if (S) refreshState(); } finally { gigaBusy = false; renderGiga(); }
+  }
   function refreshDaily() {
     const b = $('dailyBtn'); const left = S.daily.nextAt - srvNow();
     if (left > 0) { b.disabled = true; b.textContent = tr('dailyIn', { t: hms(left) }); }
@@ -889,6 +915,7 @@
     if (!S) return;
     refreshDaily();
     if (S.adsg) renderAdsg();
+    if (S.giga) renderGiga();
     renderLeagueTimer();
     if (S.spin.pending) renderWheelState();
     tickLot();
@@ -910,7 +937,7 @@
     $('settingsModal').addEventListener('click', (e) => { if (e.target === $('settingsModal')) toggleModal(false); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { toggleModal(false); closeLotModal(); } });
     $('langSelect').addEventListener('change', (e) => applyLang(e.target.value));
-    $('dailyBtn').addEventListener('click', claimDaily); $('adsgBtn').addEventListener('click', watchAdsg);
+    $('dailyBtn').addEventListener('click', claimDaily); $('adsgBtn').addEventListener('click', watchAdsg); $('gigaBtn').addEventListener('click', watchGiga);
     $('captchaBtn').addEventListener('click', submitCaptcha);
     $('captchaInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitCaptcha(); });
     $('copyBtn').addEventListener('click', copyRef);
