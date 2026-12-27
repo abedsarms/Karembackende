@@ -120,6 +120,7 @@ const CRYPTO_NETS = { TRC20: /^T[1-9A-HJ-NP-Za-km-z]{33}$/, TON: /^(EQ|UQ|kQ|0Q)
 const cryptoUsd = (amountM) => Math.floor((amountM / 1000) * PAYOUT.rate * 100) / 100;
 /** Adsgram rewarded video (managed from the admin panel). Reward is paid by the server after a one-time token + minimum watch time. */
 const ADSG = { on: false, id: '', rtype: 'coins', reward: 1, cooldownSec: 180, daily: 10, minWatchSec: 5, debug: false };
+const GIGA = { on: false, id: '', rtype: 'coins', reward: 1, cooldownSec: 180, daily: 10, minWatchSec: 5 }; // GigaPub rewarded ads (same token + minimum watch time scheme as Adsgram)
 const TADS = { id: '', coins: 1, cooldownSec: 300, daily: 5, secret: '', debug: true, test: false };
 const sanitizeFaq = (a) => (Array.isArray(a) ? a : []).slice(0, 30).map((x) => ({ q: String((x && x.q) || '').trim().slice(0, 200), a: String((x && x.a) || '').trim().slice(0, 1200) })).filter((x) => x.q && x.a);
 /** bot reminders (each type switchable by the admin) and the daily-reward streak */
@@ -198,6 +199,8 @@ CREATE TABLE IF NOT EXISTS devices(device_hash TEXT NOT NULL, user_id INTEGER NO
 CREATE TABLE IF NOT EXISTS spin_log(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, idx INTEGER NOT NULL, t TEXT NOT NULL, a INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS adsgram_log(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, token TEXT NOT NULL UNIQUE, started_at INTEGER NOT NULL, claimed_at INTEGER);
 CREATE INDEX IF NOT EXISTS adsgram_user ON adsgram_log(user_id, claimed_at);
+CREATE TABLE IF NOT EXISTS giga_log(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, token TEXT NOT NULL UNIQUE, started_at INTEGER NOT NULL, claimed_at INTEGER);
+CREATE INDEX IF NOT EXISTS giga_user ON giga_log(user_id, claimed_at);
 CREATE TABLE IF NOT EXISTS tads_log(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS tads_log_user ON tads_log(user_id, at);
 CREATE TABLE IF NOT EXISTS coin_ledger(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, amount INTEGER NOT NULL, ref TEXT, created_at INTEGER NOT NULL);
@@ -388,6 +391,10 @@ function loadTasks() {
   if (st.adsgType === 'coins' || st.adsgType === 'stars') ADSG.rtype = st.adsgType;
   for (const [k, f] of [['adsgReward', 'reward'], ['adsgCooldown', 'cooldownSec'], ['adsgDaily', 'daily'], ['adsgMinWatch', 'minWatchSec']]) if (st[k] !== undefined && Number.isSafeInteger(+st[k]) && +st[k] >= 0) ADSG[f] = +st[k];
   if (st.adsgDebug !== undefined) ADSG.debug = st.adsgDebug === '1';
+  if (st.gigaOn !== undefined) GIGA.on = st.gigaOn === '1';
+  if (/^\d{1,12}$/.test(st.gigaId || '')) GIGA.id = st.gigaId;
+  if (st.gigaType === 'coins' || st.gigaType === 'stars') GIGA.rtype = st.gigaType;
+  for (const [k, f] of [['gigaReward', 'reward'], ['gigaCooldown', 'cooldownSec'], ['gigaDaily', 'daily'], ['gigaMinWatch', 'minWatchSec']]) if (st[k] !== undefined && Number.isSafeInteger(+st[k]) && +st[k] >= 0) GIGA[f] = +st[k];
   if (/^\d{1,12}$/.test(st.tadsId || '')) TADS.id = st.tadsId;
   if (st.tadsCoins !== undefined && Number.isSafeInteger(+st.tadsCoins) && +st.tadsCoins >= 0) TADS.coins = +st.tadsCoins;
   if (st.tadsCooldown !== undefined && Number.isSafeInteger(+st.tadsCooldown) && +st.tadsCooldown >= 0) TADS.cooldownSec = +st.tadsCooldown;
@@ -582,6 +589,10 @@ function buildState(uid) {
     adsg: ADSG.on && ADSG.id ? (() => {
       const t = now(); const r = q('SELECT COUNT(*) n, MAX(claimed_at) m FROM adsgram_log WHERE user_id=? AND claimed_at>?').get(uid, t - 24 * H);
       return { id: ADSG.id, rtype: ADSG.rtype, reward: ADSG.reward, daily: ADSG.daily, left: Math.max(0, ADSG.daily - r.n), nextAt: r.m ? r.m + ADSG.cooldownSec * 1000 : 0, debug: ADSG.debug };
+    })() : null,
+    giga: GIGA.on && GIGA.id ? (() => {
+      const t = now(); const r = q('SELECT COUNT(*) n, MAX(claimed_at) m FROM giga_log WHERE user_id=? AND claimed_at>?').get(uid, t - 24 * H);
+      return { id: GIGA.id, rtype: GIGA.rtype, reward: GIGA.reward, daily: GIGA.daily, left: Math.max(0, GIGA.daily - r.n), nextAt: r.m ? r.m + GIGA.cooldownSec * 1000 : 0 };
     })() : null,
     tads: TADS.id ? { id: TADS.id, coins: TADS.coins, daily: TADS.daily, debug: TADS.debug, test: TADS.test } : null,
     spin: { progress: Math.min(u.earned_total - u.spin_mark, RULES.spinEarn), need: RULES.spinEarn, ready: u.earned_total - u.spin_mark >= RULES.spinEarn,
@@ -910,6 +921,35 @@ H_.adsgClaim = (c) => tx(() => {
     q('INSERT INTO coin_ledger(user_id,kind,amount,ref,created_at) VALUES(?,?,?,?,?)').run(u.id, 'adsgram', ADSG.reward, ADSG.id, t);
   } else earn(u, 'ad', ADSG.reward, 'adsgram');
   return { ok: true, rtype: ADSG.rtype, reward: ADSG.reward, state: buildState(u.id) };
+});
+/** GigaPub: step 1 — the user wants to watch an ad. Checks the cooldown/daily cap and hands out a one-time token. */
+H_.gigaStart = (c) => tx(() => {
+  if (!GIGA.on || !GIGA.id || GIGA.reward <= 0) fail(403, 'ADS_OFF');
+  const u = c.user; const t = now(); const r = q('SELECT COUNT(*) n, MAX(claimed_at) m FROM giga_log WHERE user_id=? AND claimed_at>?').get(u.id, t - 24 * H);
+  if (r.n >= GIGA.daily) fail(429, 'ADS_CAP');
+  if (r.m && t - r.m < GIGA.cooldownSec * 1000) fail(429, 'ADS_COOLDOWN');
+  q('DELETE FROM giga_log WHERE claimed_at IS NULL AND started_at<?').run(t - 3600 * 1000); // forget stale tokens
+  const token = crypto.randomBytes(16).toString('hex');
+  q('INSERT INTO giga_log(user_id,token,started_at) VALUES(?,?,?)').run(u.id, token, t);
+  return { token };
+});
+/** GigaPub: step 2 — the ad finished in the app. Pays once per token and only after the minimum watch time. */
+H_.gigaClaim = (c) => tx(() => {
+  if (!GIGA.on || !GIGA.id || GIGA.reward <= 0) fail(403, 'ADS_OFF');
+  const u = c.user; const t = now(); const token = String(c.body.token || '');
+  const row = /^[a-f0-9]{32}$/.test(token) ? q('SELECT * FROM giga_log WHERE token=? AND user_id=?').get(token, u.id) : null;
+  if (!row || row.claimed_at) fail(400, 'ADS_BAD_TOKEN');
+  if (t - row.started_at < GIGA.minWatchSec * 1000) fail(429, 'ADS_TOO_FAST');
+  if (t - row.started_at > 30 * 60 * 1000) fail(400, 'ADS_BAD_TOKEN');
+  const r = q('SELECT COUNT(*) n, MAX(claimed_at) m FROM giga_log WHERE user_id=? AND claimed_at>?').get(u.id, t - 24 * H);
+  if (r.n >= GIGA.daily) fail(429, 'ADS_CAP');
+  if (r.m && t - r.m < GIGA.cooldownSec * 1000) fail(429, 'ADS_COOLDOWN');
+  q('UPDATE giga_log SET claimed_at=? WHERE id=?').run(t, row.id);
+  if (GIGA.rtype === 'coins') {
+    q('UPDATE users SET coins=coins+? WHERE id=?').run(GIGA.reward, u.id);
+    q('INSERT INTO coin_ledger(user_id,kind,amount,ref,created_at) VALUES(?,?,?,?,?)').run(u.id, 'gigapub', GIGA.reward, GIGA.id, t);
+  } else earn(u, 'ad', GIGA.reward, 'gigapub');
+  return { ok: true, rtype: GIGA.rtype, reward: GIGA.reward, state: buildState(u.id) };
 });
 // TADS calls this (POST JSON {telegram_id, widget_id}) when a user clicks a sponsored ad. TADS sends no signature, so the URL itself is the secret.
 H_.tadsHook = (c) => {
@@ -1333,7 +1373,7 @@ H_.adminTasks = (c) => {
   return {
     botLink: cfg.botUsername ? `https://t.me/${cfg.botUsername}?startapp=o_` : '',
     items, settings: { spinAdUrl: SETTINGS.spinAdUrl, subRecheckMin: Math.round(RULES.subRecheckSec / 60), perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), hideDoneH: RULES.hideDoneH, annChannel: SETTINGS.annChannel, annChannelOn: SETTINGS.annChannelOn, annChannelLang: SETTINGS.annChannelLang, annLeagueOn: SETTINGS.annLeagueOn, annLotteryOn: SETTINGS.annLotteryOn, annWdOn: SETTINGS.annWdOn, annWdHour: SETTINGS.annWdHour, annWdMin: SETTINGS.annWdMin, annQuietFrom: SETTINGS.annQuietFrom, annQuietTo: SETTINGS.annQuietTo, annCap: SETTINGS.annCap, annSilent: SETTINGS.annSilent, refAdsNeeded: RULES.refAdsNeeded, refMinAds: RULES.refMinAds, refBonus: RULES.refBonus, refPct: RULES.refPct, payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
-      adsg: { ...ADSG }, notif: { ...NOTIF, stat: NSTAT }, streak: { ...STREAK }, orderUrl: SETTINGS.orderUrl, orderIntro: SETTINGS.orderIntro, orderPrices: SETTINGS.orderPrices, orderUnit: SETTINGS.orderUnit, orderMin: SETTINGS.orderMin, orderHideDays: SETTINGS.orderHideDays, supportUrl: SETTINGS.supportUrl, payEtaH: SETTINGS.payEtaH, faq: SETTINGS.faq, tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
+      adsg: { ...ADSG }, giga: { ...GIGA }, notif: { ...NOTIF, stat: NSTAT }, streak: { ...STREAK }, orderUrl: SETTINGS.orderUrl, orderIntro: SETTINGS.orderIntro, orderPrices: SETTINGS.orderPrices, orderUnit: SETTINGS.orderUnit, orderMin: SETTINGS.orderMin, orderHideDays: SETTINGS.orderHideDays, supportUrl: SETTINGS.supportUrl, payEtaH: SETTINGS.payEtaH, faq: SETTINGS.faq, tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
     postbackTemplate: cfg.postbackSecret ? `${baseUrl(c.req)}/api/postback?secret=${cfg.postbackSecret}&sid={sid}` : '',
   };
 };
@@ -1701,6 +1741,12 @@ H_.adminSettings = (c) => {
   if (c.body.annChannelOn !== undefined) { SETTINGS.annChannelOn = !!c.body.annChannelOn; saveSetting('annChannelOn', SETTINGS.annChannelOn ? '1' : '0'); }
   if (c.body.hideDoneH !== undefined) { const n = c.body.hideDoneH; if (!Number.isSafeInteger(n) || n < 0 || n > 720) fail(400, 'BAD_AMOUNT'); RULES.hideDoneH = n; saveSetting('hideDoneH', n); }
   if (c.body.windowH !== undefined) { const n = c.body.windowH; if (!Number.isSafeInteger(n) || n < 1 || n > 720) fail(400, 'BAD_AMOUNT'); RULES.windowMs = n * H; saveSetting('windowH', n); }
+  if (c.body.gigaOn !== undefined) { GIGA.on = !!c.body.gigaOn; saveSetting('gigaOn', GIGA.on ? '1' : '0'); }
+  if (c.body.gigaId !== undefined) { const v = String(c.body.gigaId).trim(); if (v && !/^\d{1,12}$/.test(v)) fail(400, 'BAD_AMOUNT'); GIGA.id = v; saveSetting('gigaId', v); }
+  if (c.body.gigaType !== undefined) { if (!['coins', 'stars'].includes(c.body.gigaType)) fail(400, 'BAD_AMOUNT'); GIGA.rtype = c.body.gigaType; saveSetting('gigaType', GIGA.rtype); }
+  for (const [k, f, max] of [['gigaReward', 'reward', 1e6], ['gigaCooldown', 'cooldownSec', 86400], ['gigaDaily', 'daily', 1000], ['gigaMinWatch', 'minWatchSec', 120]]) {
+    if (c.body[k] === undefined) continue; const n = c.body[k]; if (!Number.isSafeInteger(n) || n < 0 || n > max) fail(400, 'BAD_AMOUNT'); GIGA[f] = n; saveSetting(k, n);
+  }
   if (c.body.adsgOn !== undefined) { ADSG.on = !!c.body.adsgOn; saveSetting('adsgOn', ADSG.on ? '1' : '0'); }
   if (c.body.adsgDebug !== undefined) { ADSG.debug = !!c.body.adsgDebug; saveSetting('adsgDebug', ADSG.debug ? '1' : '0'); }
   if (c.body.adsgId !== undefined) { const v = String(c.body.adsgId).trim(); if (v && !/^[\w-]{1,32}$/.test(v)) fail(400, 'BAD_AMOUNT'); ADSG.id = v; saveSetting('adsgId', v); }
@@ -1877,7 +1923,7 @@ const SEC_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Robots-Tag': 'noindex',
   'Referrer-Policy': 'no-referrer',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' https://telegram.org https://w.tads.me https://sad.adsgram.ai; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.tads.me https://*.adsgram.ai https://*.adsgram.com; media-src https: blob:; frame-src https://*.adsgram.ai https://*.adsgram.com; frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org https://*.telegram.org; base-uri 'none'; form-action 'none'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' https://telegram.org https://w.tads.me https://sad.adsgram.ai https://ad.gigapub.tech https://ru-ad.gigapub.tech; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.tads.me https://*.adsgram.ai https://*.adsgram.com https://*.gigapub.tech; media-src https: blob:; frame-src https://*.adsgram.ai https://*.adsgram.com https://*.gigapub.tech; frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org https://*.telegram.org; base-uri 'none'; form-action 'none'",
 };
 
 const RAW = Symbol('raw'); // handler already wrote the response itself
@@ -1914,6 +1960,8 @@ const ROUTES = [
   ['POST', /^\/api\/lottery\/convert$/, H_.lotteryConvert, 'user'],
   ['POST', /^\/api\/daily$/, H_.daily, 'user'],
   ['POST', /^\/api\/notif$/, H_.notifSet, 'user'],
+  ['POST', /^\/api\/giga\/start$/, H_.gigaStart, 'user'],
+  ['POST', /^\/api\/giga\/claim$/, H_.gigaClaim, 'user'],
   ['POST', /^\/api\/adsgram\/start$/, H_.adsgStart, 'user'],
   ['POST', /^\/api\/adsgram\/claim$/, H_.adsgClaim, 'user'],
   ['GET', /^\/api\/captcha$/, H_.captchaGet, 'user'],
