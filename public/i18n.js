@@ -19,7 +19,7 @@ window.I18N = {
     wonPending: '🎉 You won {n} ⭐! Watch a short ad to receive it.', spinClaimAd: '📺 Watch ad to claim {n} ⭐', spinClaimGo: '✅ Claim {n} ⭐',
     days: 'Days', hours: 'Hours', minutes: 'Minutes', leagueEnds: '⏳ Weekly league ends in:',
     refTitle: 'Invite Friends 🎁',
-    refDesc: 'Invite friends with your link. When a friend watches **{n} ads** you get **{b} ⭐**, plus **{p}% of their earnings**!',
+    refDesc: 'Invite friends with your link. When a friend watches **{n} tasks** you get **{b} ⭐**, plus **{p}% of their earnings**!',
     refCount: 'Invited friends: **{n}** (active: **{a}**)', copyBtn: 'Copy Invite Link', copied: '✅ Invite link copied!', refNoLink: 'Invite link is not available yet.',
     leagueTitle: '🏆 Weekly Leaderboard', leagueDesc: 'Top three users get rewards every 7 days!',
     yourRank: 'Your rank:', yourScore: 'Score:', leagueEmpty: 'No activity yet this week.', you: '(you)',
@@ -64,7 +64,7 @@ window.I18N = {
     wonPending: '🎉 برنده {n} ⭐ شدید! برای دریافت آن یک تبلیغ کوتاه ببینید.', spinClaimAd: '📺 دیدن تبلیغ و دریافت {n} ⭐', spinClaimGo: '✅ دریافت {n} ⭐',
     days: 'روز', hours: 'ساعت', minutes: 'دقیقه', leagueEnds: '⏳ زمان باقی‌مانده تا پایان لیگ هفتگی:',
     refTitle: 'دعوت از دوستان 🎁',
-    refDesc: 'دوستانتان را با لینک اختصاصی دعوت کنید. وقتی دوستتان **{n} تبلیغ** ببیند **{b} ⭐** می‌گیرید و علاوه بر آن **{p}٪ از درآمد او** هم به شما می‌رسد!',
+    refDesc: 'دوستانتان را با لینک اختصاصی دعوت کنید. وقتی دوستتان **{n} تسک** ببیند **{b} ⭐** می‌گیرید و علاوه بر آن **{p}٪ از درآمد او** هم به شما می‌رسد!',
     refCount: 'دوستان دعوت‌شده: **{n}** (فعال: **{a}**)', copyBtn: 'کپی لینک دعوت', copied: '✅ لینک دعوت کپی شد!', refNoLink: 'لینک دعوت هنوز در دسترس نیست.',
     leagueTitle: '🏆 لیگ برترین‌های هفته', leagueDesc: 'سه نفر برتر هر ۷ روز جایزه می‌گیرند!',
     yourRank: 'رتبه شما:', yourScore: 'امتیاز:', leagueEmpty: 'این هفته هنوز فعالیتی ثبت نشده.', you: '(شما)',
@@ -109,7 +109,7 @@ window.I18N = {
     wonPending: '🎉 ربحت {n} ⭐! شاهد إعلاناً قصيراً لاستلامها.', spinClaimAd: '📺 شاهد إعلاناً لاستلام {n} ⭐', spinClaimGo: '✅ استلم {n} ⭐',
     days: 'أيام', hours: 'ساعات', minutes: 'دقائق', leagueEnds: '⏳ ينتهي الدوري الأسبوعي خلال:',
     refTitle: 'دعوة الأصدقاء 🎁',
-    refDesc: 'ادعُ أصدقاءك برابطك. عندما يشاهد صديقك **{n} إعلانات** تحصل على **{b} ⭐** إضافةً إلى **{p}٪ من أرباحه**!',
+    refDesc: 'ادعُ أصدقاءك برابطك. عندما يشاهد صديقك **{n} مهام** تحصل على **{b} ⭐** إضافةً إلى **{p}٪ من أرباحه**!',
     refCount: 'الأصدقاء المدعوون: **{n}** (النشطون: **{a}**)', copyBtn: 'نسخ رابط الدعوة', copied: '✅ تم نسخ رابط الدعوة!', refNoLink: 'رابط الدعوة غير متاح بعد.',
     leagueTitle: '🏆 لوحة المتصدرين الأسبوعية', leagueDesc: 'يحصل أفضل ثلاثة مستخدمين على جوائز كل 7 أيام!',
     yourRank: 'ترتيبك:', yourScore: 'النقاط:', leagueEmpty: 'لا يوجد نشاط هذا الأسبوع بعد.', you: '(أنت)',
@@ -154,7 +154,7 @@ window.I18N = {
     wonPending: '🎉 Вы выиграли {n} ⭐! Посмотрите короткую рекламу, чтобы получить приз.', spinClaimAd: '📺 Смотреть рекламу и получить {n} ⭐', spinClaimGo: '✅ Получить {n} ⭐',
     days: 'Дней', hours: 'Часов', minutes: 'Минут', leagueEnds: '⏳ Недельная лига закончится через:',
     refTitle: 'Пригласить друзей 🎁',
-    refDesc: 'Приглашайте друзей по ссылке. Когда друг посмотрит **{n} реклам**, вы получите **{b} ⭐** и **{p}% его заработка**!',
+    refDesc: 'Приглашайте друзей по ссылке. Когда друг посмотрит **{n} заданий**, вы получите **{b} ⭐** и **{p}% его заработка**!',
     refCount: 'Приглашено друзей: **{n}** (активных: **{a}**)', copyBtn: 'Копировать ссылку', copied: '✅ Ссылка скопирована!', refNoLink: 'Ссылка пока недоступна.',
     leagueTitle: '🏆 Лига недели', leagueDesc: 'Топ-3 получают призы каждые 7 дней!',
     yourRank: 'Ваш ранг:', yourScore: 'Очки:', leagueEmpty: 'На этой неделе пока нет активности.', you: '(вы)',
@@ -303,3 +303,8 @@ Object.assign(window.I18N.en, {"orderContactLbl":"Your Telegram ID / contact (to
 Object.assign(window.I18N.fa, {"orderContactLbl":"آیدی تلگرام / راه تماس شما (برای پیگیری)","orderEdit":"✏️ ویرایش","orderCancel":"🚫 لغو سفارش","orderCancelAsk":"این سفارش لغو شود؟","orderCancelEdit":"انصراف از ویرایش","orderSave":"ذخیره تغییرات","orderSaved":"✅ سفارش به‌روز شد","orderSt_awaiting":"⏳ در انتظار پرداخت","orderSt_cancelled":"🚫 لغو شد","e_ORDER_LOCKED":"این سفارش دیگر قابل تغییر نیست؛ با پشتیبانی تماس بگیرید.","e_PRIVATE_LINK":"لینک دعوت خصوصی پشتیبانی نمی‌شود.","orderBack":"→ بازگشت"});
 Object.assign(window.I18N.ar, {"orderContactLbl":"معرّف تلغرام / وسيلة التواصل (للمتابعة)","orderEdit":"✏️ تعديل","orderCancel":"🚫 إلغاء الطلب","orderCancelAsk":"إلغاء هذا الطلب؟","orderCancelEdit":"إيقاف التعديل","orderSave":"حفظ التغييرات","orderSaved":"✅ تم تحديث الطلب","orderSt_awaiting":"⏳ بانتظار الدفع","orderSt_cancelled":"🚫 ملغى","e_ORDER_LOCKED":"لا يمكن تعديل هذا الطلب بعد الآن — تواصل مع الدعم.","e_PRIVATE_LINK":"روابط الدعوة الخاصة غير مدعومة.","orderBack":"→ رجوع"});
 Object.assign(window.I18N.ru, {"orderContactLbl":"Ваш Telegram ID / контакт (для связи)","orderEdit":"✏️ Изменить","orderCancel":"🚫 Отменить заказ","orderCancelAsk":"Отменить этот заказ?","orderCancelEdit":"Отменить правку","orderSave":"Сохранить","orderSaved":"✅ Заказ обновлён","orderSt_awaiting":"⏳ Ожидает оплаты","orderSt_cancelled":"🚫 Отменён","e_ORDER_LOCKED":"Заказ больше нельзя изменить — обратитесь в поддержку.","e_PRIVATE_LINK":"Приватные ссылки не поддерживаются.","orderBack":"← Назад"});
+
+Object.assign(window.I18N.en, {"stayD1":"1 day","stayH1":"1 hour","annClose":"Close","annOk":"OK"});
+Object.assign(window.I18N.fa, {"stayD1":"۱ روز","stayH1":"۱ ساعت","annClose":"بستن","annOk":"باشه"});
+Object.assign(window.I18N.ar, {"stayD1":"يوم واحد","stayH1":"ساعة واحدة","annClose":"إغلاق","annOk":"حسناً"});
+Object.assign(window.I18N.ru, {"stayD1":"1 дн.","stayH1":"1 ч.","annClose":"Закрыть","annOk":"ОК"});

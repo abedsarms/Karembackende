@@ -138,7 +138,7 @@
     if (!$('coinBadgeIco').firstChild && window.LotteryArt) { $('coinBadgeIco').append(LotteryArt.coin(18)); $('lotCoinIco').append(LotteryArt.coin(20)); }
     $('walletBalance').textContent = fmt(S.balance) + ' ⭐';
     $('dailyRewardBadge').textContent = '⭐ ' + fmt(S.daily.reward + (S.daily.bonus || 0));
-    renderStreak(); { const o = S.config.order; $('orderBtn').classList.toggle('hidden', !o); if (o && !ordChecked) { ordChecked = true; checkOrderDot(); } }
+    renderStreak(); renderAnn(); { const o = S.config.order; $('orderBtn').classList.toggle('hidden', !o); if (o && !ordChecked) { ordChecked = true; checkOrderDot(); } }
     renderPartners();
     { const d = S.daily; $('streakLine').textContent = d.streakOn === false ? '' : d.streak ? tr('streakLine', { n: d.streak, b: fmt(d.bonus || 0) }) : tr('streakStart');
       $('notifRow').classList.toggle('hidden', !S.config.notifAvail); $('notifChk').checked = !S.notifOff; }
@@ -160,7 +160,7 @@
   }
 
   // ───────── task cards ─────────
-  const stayTxt = (h) => (h % 24 === 0 ? tr('stayD', { n: h / 24 }) : tr('stayH', { n: h }));
+  const stayTxt = (h) => (h % 24 === 0 ? (h === 24 ? tr('stayD1') : tr('stayD', { n: h / 24 })) : (h === 1 ? tr('stayH1') : tr('stayH', { n: h })));
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   function syncCards() {
     for (const k of Object.keys(cards)) if (!S.tasks[k]) { cards[k].wrap.remove(); delete cards[k]; delete ui[k]; } // task removed / disabled by the admin
@@ -354,6 +354,38 @@
     openLotModal(tr('helpBtn'), nodes);
   }
   if ($('notifChk')) $('notifChk').addEventListener('change', async (e) => { try { applyState((await api('/api/notif', { off: !e.target.checked })).state); } catch { /* ignore */ } });
+
+  // ---- in-app announcements (popup once per message + dismissible top banner) ----
+  const annShown = {};
+  const annPick = (m) => (m && (m[lang] || m.en)) || '';
+  function annAct(a) {
+    if (a.action === 'tab') switchTab(a.target === 'partners' ? 'home' : a.target);
+    if (a.action === 'tab' && a.target === 'partners') { const b = document.querySelector('.section-toggle-btn[data-sec="partners"]'); if (b) b.click(); }
+    else if (a.action === 'order') openOrder();
+    else if (a.action === 'url' && a.url) openUrl(a.url);
+  }
+  function renderAnn() {
+    const A = (S && S.config && S.config.ann) || {};
+    const bn = $('annBanner'); const bs = A.banner;
+    if (!bs) { bn.classList.add('hidden'); bn.replaceChildren(); delete annShown.banner; }
+    else if (annShown.banner !== bs.ver || !bn.firstChild) {
+      annShown.banner = bs.ver; bn.className = 'ann-banner ann-' + bs.type; bn.replaceChildren();
+      const tx = el('div', 'ann-txt'); const ti = annPick(bs.title); if (ti) tx.append(el('b', '', ti)); if (annPick(bs.text)) tx.append(el('span', '', annPick(bs.text)));
+      bn.append(tx);
+      if (bs.action !== 'none' && annPick(bs.btn)) { const b = el('button', 'ann-btn', annPick(bs.btn)); b.type = 'button'; b.addEventListener('click', () => annAct(bs)); bn.append(b); }
+      const x = el('button', 'ann-x', '✕'); x.type = 'button'; x.setAttribute('aria-label', tr('annClose')); x.addEventListener('click', () => { bn.classList.add('hidden'); api('/api/ann/banner/close', { ver: bs.ver }).catch(() => {}); }); bn.append(x);
+      api('/api/ann/banner/seen', { ver: bs.ver }).catch(() => {});
+    }
+    const ps = A.popup;
+    if (ps && annShown.popup !== ps.ver && !$('lotModal').classList.contains('open')) {
+      annShown.popup = ps.ver; const nodes = [];
+      if (annPick(ps.text)) nodes.push(el('p', 'ann-pop-text', annPick(ps.text)));
+      const close = () => { closeLotModal(); api('/api/ann/popup/close', { ver: ps.ver }).catch(() => {}); };
+      if (ps.action !== 'none' && annPick(ps.btn)) { const b = el('button', 'btn-green', annPick(ps.btn)); b.type = 'button'; b.addEventListener('click', () => { close(); annAct(ps); }); nodes.push(b); }
+      const ok = el('button', 'btn-orange', tr('annOk')); ok.type = 'button'; ok.addEventListener('click', close); nodes.push(ok);
+      openLotModal('📣 ' + (annPick(ps.title) || ''), nodes); api('/api/ann/popup/seen', { ver: ps.ver }).catch(() => {});
+    }
+  }
   // ---- order page (full tab, opened from the 📣 header button) ----
   let orderSig = ''; let ordChecked = false;
   const ordSeen = () => { try { return +localStorage.getItem('carem_ord_seen') || 0; } catch { return 0; } };

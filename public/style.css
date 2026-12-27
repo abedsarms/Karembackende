@@ -992,3 +992,17 @@ body.loading .container, body.loading .bottom-nav { visibility: hidden; }
 .order-acts { display: flex; gap: 8px; margin: 4px 0 8px; }
 .order-acts .btn-orange { flex: 1; padding: 6px 8px; font-size: 13px; }
 .order-st.st-awaiting { color: #fbbf24; } .order-st.st-cancelled { color: #9ca3af; }
+
+.ann-banner { display: flex; align-items: center; gap: 8px; margin: 10px 0; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(96, 165, 250, .5); background: rgba(59, 130, 246, .18); color: #fff; font-size: 13px; }
+.ann-banner.ann-promo { border-color: rgba(167, 139, 250, .6); background: rgba(139, 92, 246, .2); }
+.ann-banner.ann-warn { border-color: rgba(251, 191, 36, .6); background: rgba(251, 191, 36, .16); }
+.ann-banner.hidden { display: none; }
+.ann-txt { flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.5; white-space: pre-line; }
+.ann-btn { border: 0; border-radius: 10px; padding: 6px 10px; background: #10b981; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.ann-x { border: 0; background: transparent; color: #e5e7eb; font-size: 16px; cursor: pointer; padding: 4px; }
+.ann-pop-text { white-space: pre-line; line-height: 1.7; margin: 0 0 12px; }
+/* order page: semi-transparent card so the galaxy stays visible but text is readable */
+.order-page { background: rgba(14, 10, 36, .53); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); border: 1px solid rgba(167, 139, 250, .35); border-radius: 16px; padding: 12px 12px 24px; margin-bottom: 90px; color: #fff; }
+.order-page .order-intro, .order-page .order-mine-h, .order-page .hint { color: #f3f4f6; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+.order-page .order-card, .order-page .order-price, .order-page .order-mine-row { background: rgba(255, 255, 255, .08); border-radius: 10px; }
+.order-page .order-back { width: 100%; margin-bottom: 10px; }
