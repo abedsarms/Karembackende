@@ -128,7 +128,8 @@ const STREAK = { on: true, bonuses: [0, 10, 20, 30, 40, 50, 70], marks: [1, 3, 5
 const streakBonus = (day) => (STREAK.on && day >= 1 ? STREAK.bonuses[Math.min(day, STREAK.bonuses.length) - 1] || 0 : 0);
 const cleanMarks = (m, n) => [...new Set((Array.isArray(m) ? m : []).map(Number).filter((x) => Number.isSafeInteger(x) && x >= 1 && x <= n))].sort((a, b) => a - b).slice(0, 8);
 const NSTAT = { daily: 0, risk: 0, adRest: 0, newSub: 0, blocked: 0 };
-const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}', orderUrl: '', orderIntro: '', orderPrices: '', orderUnit: 0, orderMin: 100, orderHideDays: 7, supportUrl: '', payEtaH: 48, faq: [] }; // overridden by DB
+const ANN_CHAN_LANGS = ['fa+en', 'fa', 'en', 'ar', 'ru'];
+const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}', orderUrl: '', orderIntro: '', orderPrices: '', orderUnit: 0, orderMin: 100, orderHideDays: 7, annChannel: '', annChannelOn: false, annChannelLang: 'fa+en', annLeagueOn: false, annLotteryOn: false, annWdOn: false, annWdHour: 21, annWdMin: 1, annWdDay: '', annQuietFrom: 0, annQuietTo: 8, annCap: 5, annSilent: true, supportUrl: '', payEtaH: 48, faq: [] }; // overridden by DB
 const ANN = { popup: null, banner: null }; // in-app announcements: one popup slot + one banner slot (JSON in settings)
 const EARN_KINDS = ['ad', 'sub', 'daily', 'ref_bonus', 'ref_commission', 'captcha', 'partner'];
 const COMMISSION_KINDS = ['ad', 'sub', 'daily'];
@@ -182,6 +183,8 @@ CREATE TABLE IF NOT EXISTS ad_orders(
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ado_user ON ad_orders(user_id);
 CREATE TABLE IF NOT EXISTS ann_seen(user_id INTEGER NOT NULL, slot TEXT NOT NULL, ver INTEGER NOT NULL, seen_at INTEGER NOT NULL, closed_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id,slot,ver));
+CREATE TABLE IF NOT EXISTS chan_queue(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, btn TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS chan_log(sent_at INTEGER NOT NULL, kind TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS images(id TEXT PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS partner_apps(
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '', url TEXT NOT NULL,
@@ -372,6 +375,12 @@ function loadTasks() {
   if (st.refBonus !== undefined && Number.isSafeInteger(+st.refBonus) && +st.refBonus >= 0 && +st.refBonus <= 1e7) RULES.refBonus = +st.refBonus;
   if (st.refPct !== undefined && Number.isSafeInteger(+st.refPct) && +st.refPct >= 0 && +st.refPct <= 100) RULES.refPct = +st.refPct;
   for (const sl of ['popup', 'banner']) if (st['ann_' + sl]) { try { ANN[sl] = JSON.parse(st['ann_' + sl]); } catch { /* ignore */ } }
+  if (st.annChannel !== undefined && (st.annChannel === '' || CHANNEL_RE.test(st.annChannel))) SETTINGS.annChannel = st.annChannel;
+  for (const [k, lo, hi] of [['annWdHour', 0, 23], ['annWdMin', 0, 100000], ['annQuietFrom', 0, 23], ['annQuietTo', 0, 23], ['annCap', 0, 100]]) if (st[k] !== undefined && Number.isSafeInteger(+st[k]) && +st[k] >= lo && +st[k] <= hi) SETTINGS[k] = +st[k];
+  for (const k of ['annLeagueOn', 'annLotteryOn', 'annWdOn', 'annSilent']) if (st[k] !== undefined) SETTINGS[k] = st[k] === '1' || st[k] === 'true';
+  if (st.annWdDay) SETTINGS.annWdDay = st.annWdDay;
+  if (st.annChannelLang !== undefined && ANN_CHAN_LANGS.includes(st.annChannelLang)) SETTINGS.annChannelLang = st.annChannelLang;
+  if (st.annChannelOn !== undefined) SETTINGS.annChannelOn = st.annChannelOn === '1' || st.annChannelOn === 'true';
   if (st.hideDoneH !== undefined && Number.isSafeInteger(+st.hideDoneH) && +st.hideDoneH >= 0 && +st.hideDoneH <= 720) RULES.hideDoneH = +st.hideDoneH;
   if (st.spinEarn !== undefined && Number.isSafeInteger(+st.spinEarn) && +st.spinEarn >= 1) RULES.spinEarn = +st.spinEarn;
   if (st.adsgOn !== undefined) ADSG.on = st.adsgOn === '1';
@@ -775,11 +784,12 @@ function drawDue(force) {
   return tx(() => {
     const cur = activeEvent(); if (!cur || cur.id !== ev.id) return [];
     if (force) q('UPDATE lottery_events SET end_at=? WHERE id=?').run(Math.min(cur.end_at, now()), cur.id);
-    const notes = drawEvent(cur); newEvent(now()); log('lottery drawn', cur.id, 'notifications', notes.length);
+    const notes = drawEvent(cur); drawnEvents.push(cur.id); newEvent(now()); log('lottery drawn', cur.id, 'notifications', notes.length);
     return notes;
   });
 }
-const runLottery = () => { try { drawDue().forEach(([id, text]) => notify(id, text)); } catch (e) { log('lottery error', e.message); } };
+const drawnEvents = [];
+const runLottery = () => { try { drawDue().forEach(([id, text]) => notify(id, text)); while (drawnEvents.length) postLotteryToChannel(drawnEvents.shift()); } catch (e) { log('lottery error', e.message); } };
 
 // ───────────────────────── captcha ─────────────────────────
 function makeCaptcha() {
@@ -1322,7 +1332,7 @@ H_.adminTasks = (c) => {
   }));
   return {
     botLink: cfg.botUsername ? `https://t.me/${cfg.botUsername}?startapp=o_` : '',
-    items, settings: { spinAdUrl: SETTINGS.spinAdUrl, subRecheckMin: Math.round(RULES.subRecheckSec / 60), perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), hideDoneH: RULES.hideDoneH, refAdsNeeded: RULES.refAdsNeeded, refMinAds: RULES.refMinAds, refBonus: RULES.refBonus, refPct: RULES.refPct, payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
+    items, settings: { spinAdUrl: SETTINGS.spinAdUrl, subRecheckMin: Math.round(RULES.subRecheckSec / 60), perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), hideDoneH: RULES.hideDoneH, annChannel: SETTINGS.annChannel, annChannelOn: SETTINGS.annChannelOn, annChannelLang: SETTINGS.annChannelLang, annLeagueOn: SETTINGS.annLeagueOn, annLotteryOn: SETTINGS.annLotteryOn, annWdOn: SETTINGS.annWdOn, annWdHour: SETTINGS.annWdHour, annWdMin: SETTINGS.annWdMin, annQuietFrom: SETTINGS.annQuietFrom, annQuietTo: SETTINGS.annQuietTo, annCap: SETTINGS.annCap, annSilent: SETTINGS.annSilent, refAdsNeeded: RULES.refAdsNeeded, refMinAds: RULES.refMinAds, refBonus: RULES.refBonus, refPct: RULES.refPct, payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
       adsg: { ...ADSG }, notif: { ...NOTIF, stat: NSTAT }, streak: { ...STREAK }, orderUrl: SETTINGS.orderUrl, orderIntro: SETTINGS.orderIntro, orderPrices: SETTINGS.orderPrices, orderUnit: SETTINGS.orderUnit, orderMin: SETTINGS.orderMin, orderHideDays: SETTINGS.orderHideDays, supportUrl: SETTINGS.supportUrl, payEtaH: SETTINGS.payEtaH, faq: SETTINGS.faq, tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
     postbackTemplate: cfg.postbackSecret ? `${baseUrl(c.req)}/api/postback?secret=${cfg.postbackSecret}&sid={sid}` : '',
   };
@@ -1383,7 +1393,7 @@ H_.adminTaskCreate = (c) => tx(() => {
   const key = type + (Math.max(0, ...used.filter((k) => k.startsWith(type)).map((k) => +k.slice(type.length) || 0)) + 1); // never reuse an old key (its history stays separate)
   TASKS[key] = d; persistTask(key);
   logAdmin('task_create', key, `${type} ${d.rewardType === 'coins' ? d.reward + ' coins' : d.reward / 1000 + ' ⭐'} ${d.channel || d.url}`.slice(0, 200));
-  if (type === 'sub' && d.enabled) queueMicrotask(() => broadcastNewSub(key, d));
+  if (type === 'sub' && d.enabled) queueMicrotask(() => { broadcastNewSub(key, d); postTaskToChannel('sub', d.title || d.channel, d.rewardType === 'coins' ? `${d.reward} 🪙` : `${d.reward / 1000} ⭐`, d.descr); });
   return { ok: true, key };
 });
 H_.adminTaskUpdate = (c) => tx(() => {
@@ -1451,7 +1461,9 @@ H_.adminPartnerCreate = (c) => tx(() => {
   if (q('SELECT COUNT(*) n FROM partner_apps').get().n >= 30) fail(400, 'TOO_MANY');
   const d = readPartner(c.body, { name: '', descr: '', url: '', sort: 0, enabled: 1, reward: 0, reward_type: 'stars', min_sec: 30, verify: 'time', secret: '' }); if (!d.url) fail(400, 'BAD_URL');
   const id = Number(q('INSERT INTO partner_apps(name,descr,url,sort,enabled,created_at,reward,reward_type,min_sec,verify,secret) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(d.name, d.descr, d.url, d.sort, d.enabled, now(), d.reward, d.reward_type, d.min_sec, d.verify, d.secret).lastInsertRowid);
-  logAdmin('partner_create', String(id), d.name); return { ok: true, id };
+  logAdmin('partner_create', String(id), d.name);
+  if (d.enabled) queueMicrotask(() => postTaskToChannel('app', d.name, d.reward > 0 ? (d.reward_type === 'coins' ? `${d.reward} 🪙` : `${d.reward / 1000} ⭐`) : '', d.descr));
+  return { ok: true, id };
 });
 H_.adminPartnerUpdate = (c) => tx(() => {
   const cur = q('SELECT * FROM partner_apps WHERE id=?').get(+c.params.id); if (!cur) fail(404, 'NOT_FOUND');
@@ -1535,6 +1547,91 @@ async function broadcastAnn(a) { // also push the message through the bot (only 
   }
   logAdmin('announcement_bot', 'send', `sent ${sent}/${ids.length}`);
 }
+const CHAN_TXT = {
+  fa: { newTask: '🆕 تسک جدید', newApp: '🤝 اپ جدید', open: '🚀 باز کردن CAReM', test: 'پیام آزمایشی CAReM', league: '🏆 برندگان لیگ این هفته', leagueNew: 'لیگ جدید شروع شد؛ موفق باشید!', lottery: '🎁 نتیجه قرعه‌کشی جعبه‌های شانس', lotteryNew: 'دوره جدید شروع شد!', consol: 'جایزه تسلی', wdHead: '✅ برداشت‌های ۲۴ ساعت گذشته', people: 'نفر', gift: 'هدیه', balance: 'بالانس', crypto: 'ارز دیجیتال', max: 'بیشترین' },
+  en: { newTask: '🆕 New task', newApp: '🤝 New app', open: '🚀 Open CAReM', test: 'CAReM test post', league: '🏆 This week’s league winners', leagueNew: 'A new league has started — good luck!', lottery: '🎁 Lucky boxes draw results', lotteryNew: 'A new round has started!', consol: 'Consolation prizes', wdHead: '✅ Withdrawals in the last 24 hours', people: 'people', gift: 'Gift', balance: 'Balance', crypto: 'Crypto', max: 'Largest' },
+  ar: { newTask: '🆕 مهمة جديدة', newApp: '🤝 تطبيق جديد', open: '🚀 افتح CAReM', test: 'رسالة تجريبية من CAReM', league: '🏆 فائزو دوري هذا الأسبوع', leagueNew: 'بدأ دوري جديد — بالتوفيق!', lottery: '🎁 نتائج سحب الصناديق', lotteryNew: 'بدأت جولة جديدة!', consol: 'جوائز التعزية', wdHead: '✅ السحوبات خلال آخر 24 ساعة', people: 'شخص', gift: 'هدية', balance: 'رصيد', crypto: 'عملات رقمية', max: 'الأكبر' },
+  ru: { newTask: '🆕 Новое задание', newApp: '🤝 Новое приложение', open: '🚀 Открыть CAReM', test: 'Тестовое сообщение CAReM', league: '🏆 Победители лиги этой недели', leagueNew: 'Началась новая лига — удачи!', lottery: '🎁 Итоги розыгрыша коробок', lotteryNew: 'Начался новый раунд!', consol: 'Утешительные призы', wdHead: '✅ Выводы за последние 24 часа', people: 'чел.', gift: 'Подарок', balance: 'Баланс', crypto: 'Крипто', max: 'Максимум' },
+};
+const chanTxt = (k) => SETTINGS.annChannelLang.split('+').map((l) => CHAN_TXT[l][k]).join(' / ');
+/** announce a new task in the project's own channel (the bot must be an admin there with the "Post messages" right) */
+async function postToChannel(text, opts = {}) {
+  if (!cfg.botToken || !SETTINGS.annChannel) return false;
+  const body = { chat_id: SETTINGS.annChannel, text, disable_web_page_preview: true, disable_notification: !!opts.silent };
+  if (cfg.botUsername) body.reply_markup = { inline_keyboard: [[{ text: opts.btn || chanTxt('open'), url: `https://t.me/${cfg.botUsername}/app` }]] };
+  try { const r = await tg('sendMessage', body); if (!r || !r.ok) throw new Error((r && r.description) || 'failed'); return true; } catch (e) { logAdmin('announce_channel_failed', SETTINGS.annChannel, String(e.message).slice(0, 150)); return false; }
+}
+// ---- automatic channel posts: queued, with quiet hours, a daily cap for task posts and silent delivery ----
+const chanBlock = (fn) => SETTINGS.annChannelLang.split('+').map(fn).join('\n\n———\n\n');
+const maskName = (n) => { const t = [...String(n || '').trim()]; return (t.slice(0, 2).join('') || 'U') + '***'; };
+function tehranNow() {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: 'numeric', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const g = (t) => parts.find((x) => x.type === t).value; return { hour: +g('hour') % 24, day: `${g('year')}-${g('month')}-${g('day')}` };
+}
+function inQuiet() {
+  const a = SETTINGS.annQuietFrom, b = SETTINGS.annQuietTo; if (a === b) return false;
+  const h = tehranNow().hour; return a < b ? h >= a && h < b : h >= a || h < b;
+}
+function chanPost(kind, text) {
+  if (!SETTINGS.annChannelOn || !SETTINGS.annChannel) return;
+  q('INSERT INTO chan_queue(kind,text,created_at,btn) VALUES(?,?,?,?)').run(kind, text, now(), chanTxt('open'));
+  flushChan();
+}
+let chanFlushing = false;
+async function flushChan() {
+  if (chanFlushing || !cfg.botToken || !SETTINGS.annChannel) return; chanFlushing = true;
+  try {
+    q('DELETE FROM chan_queue WHERE created_at<?').run(now() - 12 * H); // a stale announcement is worse than none
+    q('DELETE FROM chan_log WHERE sent_at<?').run(now() - 24 * H);
+    if (inQuiet()) return;
+    let first = true;
+    for (;;) { // re-read the queue every round so posts added while we are sending are picked up too
+      const capped = SETTINGS.annCap > 0 && q("SELECT COUNT(*) c FROM chan_log WHERE kind='task'").get().c >= SETTINGS.annCap;
+      const r = q(`SELECT * FROM chan_queue ${capped ? "WHERE kind<>'task'" : ''} ORDER BY id LIMIT 1`).get(); if (!r) break;
+      if (!first) await sleep(1100); first = false; // stay below Telegram's per-chat rate limit
+      q('DELETE FROM chan_queue WHERE id=?').run(r.id);
+      if (await postToChannel(r.text, { silent: SETTINGS.annSilent, btn: r.btn })) q('INSERT INTO chan_log(sent_at,kind) VALUES(?,?)').run(now(), r.kind);
+    }
+  } catch (e) { log('channel flush error', e.message); } finally { chanFlushing = false; }
+}
+function postTaskToChannel(kind, name, reward, descr) {
+  chanPost('task', chanBlock((l) => {
+    const lines = [CHAN_TXT[l][kind === 'app' ? 'newApp' : 'newTask'], '', String(name || '')];
+    if (descr) lines.push(String(descr));
+    if (reward) lines.push('', `🎁 ${reward}`);
+    return lines.join('\n');
+  }));
+}
+const starTxt = (m) => `${+(m / 1000).toFixed(3)} ⭐`;
+function postLeagueToChannel(week, winners) { // winners: [{ id, name, prize }]
+  if (!SETTINGS.annLeagueOn || !winners.length) return;
+  const medals = ['🥇', '🥈', '🥉'];
+  chanPost('league', chanBlock((l) => [CHAN_TXT[l].league, ...winners.map((w, i) => `${medals[i] || '🏅'} ${maskName(w.name)} — ${starTxt(w.prize)}`), '', CHAN_TXT[l].leagueNew].join('\n')));
+}
+function postLotteryToChannel(evId) {
+  if (!SETTINGS.annLotteryOn) return;
+  const row = q('SELECT result FROM lottery_events WHERE id=?').get(evId); if (!row || !row.result) return;
+  let res; try { res = JSON.parse(row.result); } catch { return; }
+  const em = { gold: '🥇', silver: '🥈', bronze: '🥉' }; const wins = [];
+  for (const t of TIERS) { const i = res.tiers && res.tiers[t]; if (i && i.winner && i.prize > 0) { const u = getUser(i.winner); wins.push(`${em[t]} ${maskName(u && u.first_name)} — ${starTxt(i.prize)}`); } }
+  if (!wins.length) return;
+  chanPost('lottery', chanBlock((l) => [CHAN_TXT[l].lottery, ...wins, res.consolation && res.consolation.users ? `🎟 ${CHAN_TXT[l].consol}: ${res.consolation.users}` : '', '', CHAN_TXT[l].lotteryNew].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n')));
+}
+function chanSummaryTick(force) { // one withdrawals summary per day, after the configured hour (Tehran time)
+  if (!SETTINGS.annChannelOn || !SETTINGS.annChannel || (!force && !SETTINGS.annWdOn)) return;
+  const { hour, day } = tehranNow(); if (!force && (hour < SETTINGS.annWdHour || SETTINGS.annWdDay === day)) return;
+  if (!force) { SETTINGS.annWdDay = day; saveSetting('annWdDay', day); }
+  const rows = q("SELECT type, COUNT(*) n, SUM(amount) s, MAX(amount) m FROM withdrawals WHERE status='approved' AND updated_at>=? GROUP BY type").all(now() - 24 * H);
+  const n = rows.reduce((a, r) => a + r.n, 0); if (!n || n < SETTINGS.annWdMin) return;
+  const total = rows.reduce((a, r) => a + r.s, 0); const max = Math.max(...rows.map((r) => r.m));
+  chanPost('summary', chanBlock((l) => [CHAN_TXT[l].wdHead, `👥 ${n} ${CHAN_TXT[l].people} · 💰 ${starTxt(total)}`, rows.map((r) => `${{ gift: '🎁', balance: '🏦', crypto: '💵' }[r.type] || '•'} ${CHAN_TXT[l][r.type] || r.type}: ${r.n}`).join(' · '), `🔝 ${CHAN_TXT[l].max}: ${starTxt(max)}`].join('\n')));
+}
+H_.adminAnnounceSummary = () => { if (!SETTINGS.annChannel || !SETTINGS.annChannelOn) fail(400, 'BAD_CHANNEL'); chanSummaryTick(true); return { ok: true }; };
+H_.adminAnnounceTest = async () => {
+  if (!SETTINGS.annChannel) fail(400, 'BAD_CHANNEL');
+  const ok = await postToChannel('✅ ' + chanTxt('test'), {});
+  if (!ok) fail(502, 'TG_ERROR'); return { ok: true };
+};
 /** a finished task (ad, channel or partner app — equal weight) moves the invited friend towards activating the inviter's bonus */
 function refTaskDone(user, isAd) {
   const tasksNow = (user.ref_tasks || 0) + 1; const adsNow = (user.ref_ads || 0) + (isAd ? 1 : 0);
@@ -1595,6 +1692,13 @@ H_.adminSettings = (c) => {
   for (const [k, lo, hi] of [['refAdsNeeded', 1, 1000], ['refMinAds', 0, 1000], ['refBonus', 0, 1e7], ['refPct', 0, 100]]) {
     if (c.body[k] !== undefined) { const n = c.body[k]; if (!Number.isSafeInteger(n) || n < lo || n > hi) fail(400, 'BAD_AMOUNT'); RULES[k] = n; saveSetting(k, n); }
   }
+  if (c.body.annChannel !== undefined) { const v = String(c.body.annChannel).trim(); if (v && !CHANNEL_RE.test(v)) fail(400, 'BAD_CHANNEL'); SETTINGS.annChannel = v; saveSetting('annChannel', v); }
+  for (const [k, lo, hi] of [['annWdHour', 0, 23], ['annWdMin', 0, 100000], ['annQuietFrom', 0, 23], ['annQuietTo', 0, 23], ['annCap', 0, 100]]) {
+    if (c.body[k] !== undefined) { const n = c.body[k]; if (!Number.isSafeInteger(n) || n < lo || n > hi) fail(400, 'BAD_AMOUNT'); SETTINGS[k] = n; saveSetting(k, n); }
+  }
+  for (const k of ['annLeagueOn', 'annLotteryOn', 'annWdOn', 'annSilent']) if (c.body[k] !== undefined) { SETTINGS[k] = !!c.body[k]; saveSetting(k, SETTINGS[k] ? '1' : '0'); }
+  if (c.body.annChannelLang !== undefined) { if (!ANN_CHAN_LANGS.includes(c.body.annChannelLang)) fail(400, 'BAD_ACTION'); SETTINGS.annChannelLang = c.body.annChannelLang; saveSetting('annChannelLang', c.body.annChannelLang); }
+  if (c.body.annChannelOn !== undefined) { SETTINGS.annChannelOn = !!c.body.annChannelOn; saveSetting('annChannelOn', SETTINGS.annChannelOn ? '1' : '0'); }
   if (c.body.hideDoneH !== undefined) { const n = c.body.hideDoneH; if (!Number.isSafeInteger(n) || n < 0 || n > 720) fail(400, 'BAD_AMOUNT'); RULES.hideDoneH = n; saveSetting('hideDoneH', n); }
   if (c.body.windowH !== undefined) { const n = c.body.windowH; if (!Number.isSafeInteger(n) || n < 1 || n > 720) fail(400, 'BAD_AMOUNT'); RULES.windowMs = n * H; saveSetting('windowH', n); }
   if (c.body.adsgOn !== undefined) { ADSG.on = !!c.body.adsgOn; saveSetting('adsgOn', ADSG.on ? '1' : '0'); }
@@ -1753,6 +1857,7 @@ function awardLastWeek() {
     if (!winners.length) q('INSERT INTO league_awards(week,rank,user_id,amount) VALUES(?,?,?,?)').run(key, 0, 0, 0); // marker: week processed
   });
   winners.forEach((w, i) => notify(w.id, `🏆 Weekly league: you placed #${i + 1} and won ${RULES.leaguePrizes[i] / 1000} ⭐!`));
+  postLeagueToChannel(key, winners.map((w, i) => ({ id: w.id, name: (getUser(w.id) || {}).first_name, prize: RULES.leaguePrizes[i] })));
   log('league awarded for week', key, winners.length);
 }
 
@@ -1823,6 +1928,8 @@ const ROUTES = [
   ['POST', /^\/api\/ann\/(?<slot>[a-z]+)\/seen$/, H_.annSeen, 'user'],
   ['POST', /^\/api\/ann\/(?<slot>[a-z]+)\/close$/, H_.annClose, 'user'],
   ['GET', /^\/api\/admin\/ann$/, H_.adminAnn, 'admin'],
+  ['POST', /^\/api\/admin\/announce-test$/, H_.adminAnnounceTest, 'admin'],
+  ['POST', /^\/api\/admin\/announce-summary-test$/, H_.adminAnnounceSummary, 'admin'],
   ['POST', /^\/api\/admin\/ann\/(?<slot>[a-z]+)$/, H_.adminAnnSave, 'admin'],
   ['POST', /^\/api\/ad-order\/(?<id>\d+)\/edit$/, H_.adOrderEdit, 'user'],
   ['POST', /^\/api\/ad-order\/(?<id>\d+)\/cancel$/, H_.adOrderCancel, 'user'],
@@ -2098,6 +2205,7 @@ server.listen(cfg.port, async () => {
   runLottery(); setInterval(runLottery, 60000).unref(); // closes + draws an ended lottery event
   setInterval(maintenance, H).unref();
   setInterval(runReminders, 60000).unref();
+  setInterval(() => { chanSummaryTick(); flushChan(); }, 60000).unref(); // channel: daily summary + queued posts (quiet hours / daily cap)
   const recheckLoop = () => { recheckSubs().catch(() => {}).finally(() => setTimeout(recheckLoop, Math.max(1, Math.min(60, RULES.subRecheckSec)) * 1000).unref()); }; // interval follows the admin setting
   setTimeout(recheckLoop, Math.max(1, Math.min(60, RULES.subRecheckSec)) * 1000).unref();
   if (cfg.botToken) {
