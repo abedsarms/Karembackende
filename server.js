@@ -127,7 +127,7 @@ const STREAK = { on: true, bonuses: [0, 10, 20, 30, 40, 50, 70], marks: [1, 3, 5
 const streakBonus = (day) => (STREAK.on && day >= 1 ? STREAK.bonuses[Math.min(day, STREAK.bonuses.length) - 1] || 0 : 0);
 const cleanMarks = (m, n) => [...new Set((Array.isArray(m) ? m : []).map(Number).filter((x) => Number.isSafeInteger(x) && x >= 1 && x <= n))].sort((a, b) => a - b).slice(0, 8);
 const NSTAT = { daily: 0, risk: 0, adRest: 0, newSub: 0, blocked: 0 };
-const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}', orderUrl: '', orderIntro: '', orderPrices: '', orderUnit: 0, orderMin: 100, supportUrl: '', payEtaH: 48, faq: [] }; // overridden by DB
+const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}', orderUrl: '', orderIntro: '', orderPrices: '', orderUnit: 0, orderMin: 100, orderHideDays: 7, supportUrl: '', payEtaH: 48, faq: [] }; // overridden by DB
 const EARN_KINDS = ['ad', 'sub', 'daily', 'ref_bonus', 'ref_commission', 'captcha', 'partner'];
 const COMMISSION_KINDS = ['ad', 'sub', 'daily'];
 
@@ -234,6 +234,9 @@ addColumn('tasks', 'order_done_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('tasks', 'order_final', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('partner_apps', 'reward', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('partner_apps', 'reward_type', "TEXT NOT NULL DEFAULT 'stars'");
+addColumn('ad_orders', 'contact', "TEXT NOT NULL DEFAULT ''");
+addColumn('ad_orders', 'txid', "TEXT NOT NULL DEFAULT ''");
+addColumn('ad_orders', 'task_key', "TEXT NOT NULL DEFAULT ''");
 addColumn('tasks', 'owner_tg', 'INTEGER NOT NULL DEFAULT 0'); // Telegram id of the channel owner (sees the order inside the mini app)
 addColumn('tasks', 'title', "TEXT NOT NULL DEFAULT ''");
 addColumn('tasks', 'descr', "TEXT NOT NULL DEFAULT ''");
@@ -358,6 +361,7 @@ function loadTasks() {
   if (st.subRecheckMin !== undefined && Number.isSafeInteger(+st.subRecheckMin) && +st.subRecheckMin >= 5 && +st.subRecheckMin <= 1440) RULES.subRecheckSec = +st.subRecheckMin * 60;
   if (st.perTaskLimit !== undefined && Number.isSafeInteger(+st.perTaskLimit) && +st.perTaskLimit > 0) RULES.perTaskLimit = +st.perTaskLimit;
   if (st.windowH !== undefined && Number.isSafeInteger(+st.windowH) && +st.windowH > 0) RULES.windowMs = +st.windowH * H;
+  if (st.orderHideDays !== undefined && Number.isSafeInteger(+st.orderHideDays) && +st.orderHideDays >= 0 && +st.orderHideDays <= 365) SETTINGS.orderHideDays = +st.orderHideDays;
   if (st.hideDoneH !== undefined && Number.isSafeInteger(+st.hideDoneH) && +st.hideDoneH >= 0 && +st.hideDoneH <= 720) RULES.hideDoneH = +st.hideDoneH;
   if (st.spinEarn !== undefined && Number.isSafeInteger(+st.spinEarn) && +st.spinEarn >= 1) RULES.spinEarn = +st.spinEarn;
   if (st.adsgOn !== undefined) ADSG.on = st.adsgOn === '1';
@@ -1054,9 +1058,12 @@ async function notifyAdminWithdrawal(adminId, w) {
 }
 
 // ───────── ad orders (users order promotion for their channel/group) ─────────
-const AD_STATUS = ['new', 'contacted', 'paid', 'running', 'done', 'rejected'];
-const AD_OPEN = ['new', 'contacted', 'paid', 'running'];
-const AD_STATUS_TXT = { contacted: '📩 We contacted you / ما با شما تماس گرفتیم', paid: '💰 Payment received / پرداخت دریافت شد', running: '🚀 Your promotion is running / تبلیغ شما در حال اجراست', done: '✅ Completed / انجام شد', rejected: '❌ Rejected / رد شد' };
+const AD_STATUS = ['new', 'contacted', 'awaiting', 'paid', 'running', 'done', 'rejected', 'cancelled'];
+const AD_OPEN = ['new', 'contacted', 'awaiting', 'paid', 'running'];
+const AD_OPEN_SQL = AD_OPEN.map((s) => `'${s}'`).join(',');
+const AD_USER_CANCEL = ['new', 'contacted', 'awaiting']; // before payment is confirmed
+const adContact = (v) => String(v || '').trim().slice(0, 80);
+const AD_STATUS_TXT = { contacted: '📩 We contacted you / ما با شما تماس گرفتیم', awaiting: '⏳ Awaiting payment / در انتظار پرداخت', paid: '💰 Payment received / پرداخت دریافت شد', running: '🚀 Your promotion is running / تبلیغ شما در حال اجراست', done: '✅ Completed / انجام شد', rejected: '❌ Rejected / رد شد', cancelled: '🚫 Cancelled / لغو شد' };
 function adOrderLink(v) {
   const t = String(v || '').trim().replace(/^https?:\/\/(www\.)?(t|telegram)\.me\//i, '').replace(/^@/, '');
   if (!/^[A-Za-z0-9_+\-]{3,64}$/.test(t)) fail(400, 'BAD_LINK');
@@ -1067,17 +1074,53 @@ H_.adOrderCreate = (c) => {
   const kind = ['channel', 'group'].includes(c.body.kind) ? c.body.kind : fail(400, 'BAD_KIND');
   const qty = c.body.qty; if (!Number.isSafeInteger(qty) || qty < SETTINGS.orderMin || qty > 1e6) fail(400, 'BAD_QTY');
   const link = adOrderLink(c.body.link); const note = String(c.body.note || '').trim().slice(0, 300);
-  if (q(`SELECT COUNT(*) c FROM ad_orders WHERE user_id=? AND status IN ('new','contacted','paid','running')`).get(c.user.id).c >= 5) fail(429, 'TOO_MANY_ORDERS');
+  if (q(`SELECT COUNT(*) c FROM ad_orders WHERE user_id=? AND status IN (${AD_OPEN_SQL})`).get(c.user.id).c >= 5) fail(429, 'TOO_MANY_ORDERS');
   const price = Math.round(qty * SETTINGS.orderUnit * 100) / 100; const t = now();
-  const id = Number(q('INSERT INTO ad_orders(user_id,kind,link,qty,price,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(c.user.id, kind, link, qty, price, note, t, t).lastInsertRowid);
+  const id = Number(q('INSERT INTO ad_orders(user_id,kind,link,qty,price,note,contact,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(c.user.id, kind, link, qty, price, note, adContact(c.body.contact), t, t).lastInsertRowid);
   const uname = c.user.username ? '@' + c.user.username : (c.user.first_name || String(c.user.id));
   queueMicrotask(() => cfg.adminIds.forEach((a) => notify(a, `📣 سفارش تبلیغ جدید #${id}\\nکاربر: ${uname} (${c.user.id})\\n${kind === 'group' ? 'گروه' : 'کانال'}: ${link}\\nتعداد: ${qty.toLocaleString('en-US')}${price ? `\\nمبلغ: ${price} USDT` : ''}${note ? `\\nتوضیح: ${note}` : ''}`)));
   return { ok: true, id, price };
 };
-H_.adOrderList = (c) => ({ items: q('SELECT id,kind,link,qty,price,status,admin_note,created_at FROM ad_orders WHERE user_id=? ORDER BY id DESC LIMIT 20').all(c.user.id) });
+const adOrderOut = (o) => ({ id: o.id, kind: o.kind, link: o.link, qty: o.qty, price: o.price, status: o.status, admin_note: o.admin_note, contact: o.contact, note: o.note, created_at: o.created_at, updated_at: o.updated_at, canEdit: o.status === 'new', canCancel: AD_USER_CANCEL.includes(o.status) });
+H_.adOrderList = (c) => {
+  const t = now(); const hideMs = SETTINGS.orderHideDays * 24 * H;
+  const rows = q('SELECT * FROM ad_orders WHERE user_id=? ORDER BY id DESC LIMIT 50').all(c.user.id)
+    .filter((o) => AD_OPEN.includes(o.status) || !(hideMs > 0 && t - o.updated_at >= hideMs)); // closed orders disappear after N days
+  return { items: rows.slice(0, 20).map(adOrderOut) };
+};
+function readAdOrderFields(b) {
+  const kind = ['channel', 'group'].includes(b.kind) ? b.kind : fail(400, 'BAD_KIND');
+  const qty = b.qty; if (!Number.isSafeInteger(qty) || qty < SETTINGS.orderMin || qty > 1e6) fail(400, 'BAD_QTY');
+  return { kind, qty, link: adOrderLink(b.link), note: String(b.note || '').trim().slice(0, 300), contact: adContact(b.contact), price: Math.round(qty * SETTINGS.orderUnit * 100) / 100 };
+}
+H_.adOrderEdit = (c) => tx(() => {
+  const o = q('SELECT * FROM ad_orders WHERE id=? AND user_id=?').get(+c.params.id, c.user.id); if (!o) fail(404, 'NOT_FOUND');
+  if (o.status !== 'new') fail(409, 'ORDER_LOCKED'); // once the admin has started working on it, changes go through support
+  const f = readAdOrderFields(c.body);
+  q('UPDATE ad_orders SET kind=?,link=?,qty=?,price=?,note=?,contact=?,updated_at=? WHERE id=?').run(f.kind, f.link, f.qty, f.price, f.note, f.contact, now(), o.id);
+  queueMicrotask(() => cfg.adminIds.forEach((a) => notify(a, `✏️ سفارش #${o.id} ویرایش شد\n${f.link} · ${f.qty.toLocaleString('en-US')}`)));
+  return { ok: true, price: f.price };
+});
+H_.adOrderCancel = (c) => tx(() => {
+  const o = q('SELECT * FROM ad_orders WHERE id=? AND user_id=?').get(+c.params.id, c.user.id); if (!o) fail(404, 'NOT_FOUND');
+  if (!AD_USER_CANCEL.includes(o.status)) fail(409, 'ORDER_LOCKED');
+  q("UPDATE ad_orders SET status='cancelled', updated_at=? WHERE id=?").run(now(), o.id);
+  queueMicrotask(() => cfg.adminIds.forEach((a) => notify(a, `🚫 سفارش #${o.id} توسط کاربر لغو شد\n${o.link} · ${o.qty.toLocaleString('en-US')}`)));
+  return { ok: true };
+});
+/** turn an ad order into a subscribe task: channel/target/owner are taken from the order, the admin picks reward + stay */
+H_.adminAdOrderTask = (c) => {
+  const o = q('SELECT * FROM ad_orders WHERE id=?').get(+c.params.id); if (!o) fail(404, 'NOT_FOUND');
+  if (o.task_key && TASKS[o.task_key]) fail(409, 'ALREADY_CREATED');
+  const m = /^@([A-Za-z][A-Za-z0-9_]{3,31})$/.exec(o.link); if (!m) fail(400, 'PRIVATE_LINK'); // private invite links cannot be membership-checked
+  const r = H_.adminTaskCreate({ ...c, body: { type: 'sub', channel: '@' + m[1], url: 'https://t.me/' + m[1], reward_m: c.body.reward_m, reward_type: c.body.reward_type || 'stars', orderTarget: o.qty, orderPrice: Math.round(o.price / o.qty * 1e4) / 1e4, orderPaid: ['paid', 'running'].includes(o.status) ? o.price : 0, orderStay: c.body.stay || 0, ownerTg: String(o.user_id), enabled: true } });
+  q("UPDATE ad_orders SET task_key=?, status='running', updated_at=? WHERE id=?").run(r.key, now(), o.id);
+  notify(o.user_id, `📣 Ad order #${o.id}: ${AD_STATUS_TXT.running}`);
+  return { ok: true, key: r.key };
+};
 H_.adminAdOrders = (c) => {
   const st = c.query.get('status') || 'open';
-  const where = st === 'all' ? '' : st === 'open' ? `WHERE o.status IN ('new','contacted','paid','running')` : AD_STATUS.includes(st) ? `WHERE o.status='${st}'` : '';
+  const where = st === 'all' ? '' : st === 'open' ? `WHERE o.status IN (${AD_OPEN_SQL})` : AD_STATUS.includes(st) ? `WHERE o.status='${st}'` : '';
   const items = q(`SELECT o.*, u.username, u.first_name FROM ad_orders o JOIN users u ON u.id=o.user_id ${where} ORDER BY o.id DESC LIMIT 200`).all();
   return { items, newCount: q("SELECT COUNT(*) c FROM ad_orders WHERE status='new'").get().c };
 };
@@ -1086,7 +1129,11 @@ H_.adminAdOrderUpdate = (c) => {
   const status = c.body.status !== undefined ? String(c.body.status) : o.status; if (!AD_STATUS.includes(status)) fail(400, 'BAD_ACTION');
   const adminNote = c.body.adminNote !== undefined ? String(c.body.adminNote).trim().slice(0, 300) : o.admin_note;
   let price = o.price; if (c.body.price !== undefined) { const n = Number(c.body.price); if (!Number.isFinite(n) || n < 0 || n > 1e7) fail(400, 'BAD_AMOUNT'); price = Math.round(n * 100) / 100; }
-  q('UPDATE ad_orders SET status=?, admin_note=?, price=?, updated_at=? WHERE id=?').run(status, adminNote, price, now(), id);
+  let txid = o.txid; if (c.body.txid !== undefined) {
+    txid = String(c.body.txid).trim(); if (txid && !/^[A-Za-z0-9]{8,100}$/.test(txid)) fail(400, 'BAD_TXID');
+    if (txid && q('SELECT 1 FROM ad_orders WHERE txid=? AND id<>?').get(txid, id)) fail(409, 'DUPLICATE_TXID'); // the same payment cannot fund two orders
+  }
+  q('UPDATE ad_orders SET status=?, admin_note=?, price=?, txid=?, updated_at=? WHERE id=?').run(status, adminNote, price, txid, now(), id);
   logAdmin('adorder_' + status, String(id), `user ${o.user_id}, ${o.qty} → ${o.link}`.slice(0, 200));
   if (status !== o.status && AD_STATUS_TXT[status]) notify(o.user_id, `📣 Ad order #${id}: ${AD_STATUS_TXT[status]}${adminNote ? '\\n' + adminNote : ''}`);
   return { ok: true };
@@ -1274,7 +1321,7 @@ H_.adminTasks = (c) => {
   return {
     botLink: cfg.botUsername ? `https://t.me/${cfg.botUsername}?startapp=o_` : '',
     items, settings: { spinAdUrl: SETTINGS.spinAdUrl, subRecheckMin: Math.round(RULES.subRecheckSec / 60), perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), hideDoneH: RULES.hideDoneH, payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
-      adsg: { ...ADSG }, notif: { ...NOTIF, stat: NSTAT }, streak: { ...STREAK }, orderUrl: SETTINGS.orderUrl, orderIntro: SETTINGS.orderIntro, orderPrices: SETTINGS.orderPrices, orderUnit: SETTINGS.orderUnit, orderMin: SETTINGS.orderMin, supportUrl: SETTINGS.supportUrl, payEtaH: SETTINGS.payEtaH, faq: SETTINGS.faq, tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
+      adsg: { ...ADSG }, notif: { ...NOTIF, stat: NSTAT }, streak: { ...STREAK }, orderUrl: SETTINGS.orderUrl, orderIntro: SETTINGS.orderIntro, orderPrices: SETTINGS.orderPrices, orderUnit: SETTINGS.orderUnit, orderMin: SETTINGS.orderMin, orderHideDays: SETTINGS.orderHideDays, supportUrl: SETTINGS.supportUrl, payEtaH: SETTINGS.payEtaH, faq: SETTINGS.faq, tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
     postbackTemplate: cfg.postbackSecret ? `${baseUrl(c.req)}/api/postback?secret=${cfg.postbackSecret}&sid={sid}` : '',
   };
 };
@@ -1476,6 +1523,7 @@ H_.adminSettings = (c) => {
   }
   if (c.body.subRecheckMin !== undefined) { const n = c.body.subRecheckMin; if (!Number.isSafeInteger(n) || n < 5 || n > 1440) fail(400, 'BAD_AMOUNT'); RULES.subRecheckSec = n * 60; saveSetting('subRecheckMin', n); }
   if (c.body.perTaskLimit !== undefined) { const n = c.body.perTaskLimit; if (!Number.isSafeInteger(n) || n < 1 || n > 1000) fail(400, 'BAD_AMOUNT'); RULES.perTaskLimit = n; saveSetting('perTaskLimit', n); }
+  if (c.body.orderHideDays !== undefined) { const n = c.body.orderHideDays; if (!Number.isSafeInteger(n) || n < 0 || n > 365) fail(400, 'BAD_AMOUNT'); SETTINGS.orderHideDays = n; saveSetting('orderHideDays', n); }
   if (c.body.hideDoneH !== undefined) { const n = c.body.hideDoneH; if (!Number.isSafeInteger(n) || n < 0 || n > 720) fail(400, 'BAD_AMOUNT'); RULES.hideDoneH = n; saveSetting('hideDoneH', n); }
   if (c.body.windowH !== undefined) { const n = c.body.windowH; if (!Number.isSafeInteger(n) || n < 1 || n > 720) fail(400, 'BAD_AMOUNT'); RULES.windowMs = n * H; saveSetting('windowH', n); }
   if (c.body.adsgOn !== undefined) { ADSG.on = !!c.body.adsgOn; saveSetting('adsgOn', ADSG.on ? '1' : '0'); }
@@ -1701,6 +1749,9 @@ const ROUTES = [
   ['POST', /^\/api\/withdraw$/, H_.withdraw, 'user'],
   ['POST', /^\/api\/ad-order$/, H_.adOrderCreate, 'user'],
   ['GET', /^\/api\/ad-orders$/, H_.adOrderList, 'user'],
+  ['POST', /^\/api\/ad-order\/(?<id>\d+)\/edit$/, H_.adOrderEdit, 'user'],
+  ['POST', /^\/api\/ad-order\/(?<id>\d+)\/cancel$/, H_.adOrderCancel, 'user'],
+  ['POST', /^\/api\/admin\/ad-orders\/(?<id>\d+)\/create-task$/, H_.adminAdOrderTask, 'admin'],
   ['GET', /^\/api\/my-channel-orders$/, H_.myChannelOrders, 'user'],
   ['GET', /^\/api\/admin\/ad-orders$/, H_.adminAdOrders, 'admin'],
   ['POST', /^\/api\/admin\/ad-orders\/(?<id>\d+)$/, H_.adminAdOrderUpdate, 'admin'],
