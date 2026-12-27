@@ -563,8 +563,9 @@
     const say = (m, cls) => { st.className = 'channel-status-msg ' + (cls || ''); st.textContent = m; };
     try {
       const { token } = await api('/api/giga/start', {});
-      await gigaLoad(cfg.id);
-      try { await window.showGiga(); } catch (r) { say(tr('adsgFail'), 'err'); return; } // GigaPub resolves the promise only after the ad was watched
+      try { await gigaLoad(cfg.id); } catch (r) { say(tr('adsgFail') + (cfg.debug ? ' [sdk load failed]' : ''), 'err'); return; }
+      if (typeof window.showGiga !== 'function') { say(tr('adsgFail') + (cfg.debug ? ' [showGiga missing]' : ''), 'err'); return; }
+      try { await window.showGiga(); } catch (r) { say(tr('adsgFail') + (cfg.debug ? ' [' + ((r && (r.message || r.description || r.error || r.state)) || JSON.stringify(r) || 'rejected') + ']' : ''), 'err'); return; } // GigaPub resolves the promise only after the ad was watched
       const r = await api('/api/giga/claim', { token });
       applyState(r.state); haptic('success'); say(tr('adsgGot', { n: r.rtype === 'coins' ? r.reward + ' 🪙' : fmt(r.reward) + ' ⭐' }), 'ok');
     } catch (e) { say(e && e.code ? errText(e) : tr('adsgFail'), 'err'); if (S) refreshState(); } finally { gigaBusy = false; renderGiga(); }
