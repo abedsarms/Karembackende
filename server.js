@@ -592,7 +592,7 @@ function buildState(uid) {
     })() : null,
     giga: GIGA.on && GIGA.id ? (() => {
       const t = now(); const r = q('SELECT COUNT(*) n, MAX(claimed_at) m FROM giga_log WHERE user_id=? AND claimed_at>?').get(uid, t - 24 * H);
-      return { id: GIGA.id, rtype: GIGA.rtype, reward: GIGA.reward, daily: GIGA.daily, left: Math.max(0, GIGA.daily - r.n), nextAt: r.m ? r.m + GIGA.cooldownSec * 1000 : 0 };
+      return { id: GIGA.id, rtype: GIGA.rtype, reward: GIGA.reward, daily: GIGA.daily, left: Math.max(0, GIGA.daily - r.n), nextAt: r.m ? r.m + GIGA.cooldownSec * 1000 : 0, debug: ADSG.debug };
     })() : null,
     tads: TADS.id ? { id: TADS.id, coins: TADS.coins, daily: TADS.daily, debug: TADS.debug, test: TADS.test } : null,
     spin: { progress: Math.min(u.earned_total - u.spin_mark, RULES.spinEarn), need: RULES.spinEarn, ready: u.earned_total - u.spin_mark >= RULES.spinEarn,
@@ -1923,7 +1923,7 @@ const SEC_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Robots-Tag': 'noindex',
   'Referrer-Policy': 'no-referrer',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' https://telegram.org https://w.tads.me https://sad.adsgram.ai https://ad.gigapub.tech https://ru-ad.gigapub.tech; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.tads.me https://*.adsgram.ai https://*.adsgram.com https://*.gigapub.tech; media-src https: blob:; frame-src https://*.adsgram.ai https://*.adsgram.com https://*.gigapub.tech; frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org https://*.telegram.org; base-uri 'none'; form-action 'none'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' https://telegram.org https://w.tads.me https://sad.adsgram.ai https://ad.gigapub.tech https://ru-ad.gigapub.tech https://*.gigapub.tech; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.tads.me https://*.adsgram.ai https://*.adsgram.com https://*.gigapub.tech; media-src https: blob:; frame-src https://*.adsgram.ai https://*.adsgram.com https://*.gigapub.tech; frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org https://*.telegram.org; base-uri 'none'; form-action 'none'",
 };
 
 const RAW = Symbol('raw'); // handler already wrote the response itself
