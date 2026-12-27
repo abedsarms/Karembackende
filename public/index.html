@@ -34,6 +34,7 @@
     <div class="container">
         <header class="profile-header">
             <div class="header-left">
+                <button type="button" class="settings-btn hidden" id="orderBtn" aria-label="Ads">📣<span id="orderDot" class="ord-dot hidden"></span></button>
                 <button type="button" class="settings-btn" id="settingsBtn" data-i18n-aria="settingsTitle" aria-label="Language" aria-haspopup="dialog">🌐</button>
                 <div class="brand-logo">
                     <h1 class="brand-text">CA<span class="r-wrapper">R<span class="crown-star" aria-hidden="true">⭐</span></span>eM</h1>
@@ -62,7 +63,6 @@
                 <div class="channel-status-msg" id="dailyStatus" role="status" aria-live="polite"></div>
             </div>
 
-            <div id="orderHome" class="hidden"><button type="button" id="orderHomeBtn" class="order-banner"><span class="ob-ico" aria-hidden="true">📣</span><span class="ob-txt"><b data-i18n="orderBtn">Order advertising</b><small data-i18n="orderBannerSub">Promote your channel or group</small></span><span class="ob-go" aria-hidden="true">›</span></button></div>
 
             <div class="home-sections-toggle">
                 <button type="button" class="section-toggle-btn active" data-sec="ads" data-i18n="tabAds">📢 Ads</button>
@@ -183,6 +183,8 @@
         </section>
 
         <!-- Wallet -->
+        <section id="tab-order" class="tab-content"><div id="orderPage" class="order-page"></div></section>
+
         <section id="tab-wallet" class="tab-content">
             <div class="card center">
                 <h3 data-i18n="walletTitle">Withdraw ⭐ 💳</h3>

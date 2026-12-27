@@ -81,9 +81,9 @@
             <section id="tab-ao" class="tab">
                 <div class="filters">
                     <select id="aoStatus" aria-label="وضعیت">
-                        <option value="open">باز (جدید تا در حال اجرا)</option><option value="new">جدید</option><option value="contacted">تماس گرفته شد</option>
+                        <option value="open">باز (جدید تا در حال اجرا)</option><option value="new">جدید</option><option value="contacted">تماس گرفته شد</option><option value="awaiting">در انتظار پرداخت</option>
                         <option value="paid">پرداخت شد</option><option value="running">در حال اجرا</option><option value="done">انجام شد</option>
-                        <option value="rejected">رد شده</option><option value="all">همه</option>
+                        <option value="rejected">رد شده</option><option value="cancelled">لغو شده</option><option value="all">همه</option>
                     </select>
                 </div>
                 <div id="aoTable"></div>
@@ -199,6 +199,7 @@
                         <label>متن معرفی (برای مینی‌اپ؛ هر دو کادر خالی = بخش «سفارش تبلیغ» نمایش داده نمی‌شود)<textarea id="setOrderIntro" rows="4" dir="auto" maxlength="600" placeholder="برای کانال یا ربات خود عضو واقعی بگیرید..."></textarea></label>
                         <label>قیمت هر عضو (USDT؛ ۰ = قیمت خودکار در فرم نمایش داده نشود)<input id="setOrderUnit" type="number" min="0" step="0.001" dir="ltr"></label>
                         <label>حداقل تعداد سفارش<input id="setOrderMin" type="number" min="1" step="1" dir="ltr"></label>
+                        <label>پنهان شدن سفارش‌های بسته‌شده (انجام‌شده/رد/لغو) از لیست کاربر بعد از چند روز (۰ = همیشه)<input id="setOrderHide" type="number" min="0" max="365" step="1" dir="ltr"></label>
                         <label>جدول قیمت (هر خط یک مورد، مثلاً: ۱۰۰ عضو = ۵ USDT)<textarea id="setOrderPrices" rows="6" dir="auto" maxlength="1200"></textarea></label>
                         <button class="btn primary" type="submit">ذخیره</button>
                     </form>

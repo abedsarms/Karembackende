@@ -138,7 +138,7 @@
     if (!$('coinBadgeIco').firstChild && window.LotteryArt) { $('coinBadgeIco').append(LotteryArt.coin(18)); $('lotCoinIco').append(LotteryArt.coin(20)); }
     $('walletBalance').textContent = fmt(S.balance) + ' ⭐';
     $('dailyRewardBadge').textContent = '⭐ ' + fmt(S.daily.reward + (S.daily.bonus || 0));
-    renderStreak(); { const o = S.config.order; $('orderHome').classList.toggle('hidden', !o); }
+    renderStreak(); { const o = S.config.order; $('orderBtn').classList.toggle('hidden', !o); if (o && !ordChecked) { ordChecked = true; checkOrderDot(); } }
     renderPartners();
     { const d = S.daily; $('streakLine').textContent = d.streakOn === false ? '' : d.streak ? tr('streakLine', { n: d.streak, b: fmt(d.bonus || 0) }) : tr('streakStart');
       $('notifRow').classList.toggle('hidden', !S.config.notifAvail); $('notifChk').checked = !S.notifOff; }
@@ -354,45 +354,74 @@
     openLotModal(tr('helpBtn'), nodes);
   }
   if ($('notifChk')) $('notifChk').addEventListener('change', async (e) => { try { applyState((await api('/api/notif', { off: !e.target.checked })).state); } catch { /* ignore */ } });
-  function openOrder() {
-    const o = S.config.order || null; if (!o) return; const nodes = [];
+  // ---- order page (full tab, opened from the 📣 header button) ----
+  let orderSig = ''; let ordChecked = false;
+  const ordSeen = () => { try { return +localStorage.getItem('carem_ord_seen') || 0; } catch { return 0; } };
+  function openOrder() { switchTab('order'); renderOrderPage(); }
+  function renderOrderPage() {
+    const o = S.config.order || null; const root = $('orderPage'); if (!o || !root) return;
+    const sig = JSON.stringify(o); if (sig === orderSig && root.firstChild) { loadMine(); return; } orderSig = sig;
+    root.replaceChildren(); const nodes = [];
     if (o.intro) nodes.push(el('p', 'order-intro', o.intro));
     if (o.unit > 0) nodes.push(el('div', 'order-unit', tr('orderUnitLine', { n: +o.unit.toFixed(4) })));
     if (o.prices.length) { const ul = el('div', 'order-prices'); o.prices.forEach((p) => ul.append(el('div', 'order-price', p))); nodes.push(ul); }
-    // order form
+    let editing = 0; // id of the order being edited (0 = new order)
     const form = el('form', 'order-form'); form.noValidate = true;
     const lab = (text, input) => { const l = el('label'); l.append(el('span', '', text), input); form.append(l); return input; };
     const kind = el('select', 'styled'); [['channel', tr('orderKindChannel')], ['group', tr('orderKindGroup')]].forEach(([v, n]) => { const op = el('option', '', n); op.value = v; kind.append(op); }); lab(tr('orderKind'), kind);
     const link = el('input'); link.type = 'text'; link.dir = 'ltr'; link.maxLength = 80; link.placeholder = '@channel_name'; link.autocomplete = 'off'; lab(tr('orderLink'), link);
     const qty = el('input'); qty.type = 'number'; qty.inputMode = 'numeric'; qty.min = String(o.min); qty.step = '1'; qty.value = String(o.min); qty.dir = 'ltr'; lab(tr('orderQty', { min: o.min }), qty);
+    const contact = el('input'); contact.type = 'text'; contact.dir = 'ltr'; contact.maxLength = 80; contact.placeholder = '@username'; contact.autocomplete = 'off'; lab(tr('orderContactLbl'), contact);
     const note = el('textarea'); note.rows = 2; note.maxLength = 300; note.placeholder = tr('orderNotePh'); lab(tr('orderNoteLbl'), note);
     const total = el('div', 'order-total'); form.append(total);
     const calc = () => { const n = parseInt(qty.value, 10) || 0; total.textContent = o.unit > 0 && n > 0 ? tr('orderTotal', { n: +(Math.round(n * o.unit * 100) / 100).toFixed(2) }) : ''; };
     qty.addEventListener('input', calc); calc();
     const msg = el('div', 'channel-status-msg'); msg.setAttribute('role', 'status');
-    const send = el('button', 'btn-green', tr('orderSubmit')); send.type = 'submit'; form.append(send, msg);
+    const send = el('button', 'btn-green', tr('orderSubmit')); send.type = 'submit';
+    const stopEdit = el('button', 'btn-orange hidden', tr('orderCancelEdit')); stopEdit.type = 'button';
+    form.append(send, stopEdit, msg);
+    const reset = () => { editing = 0; link.value = ''; note.value = ''; qty.value = String(o.min); send.textContent = tr('orderSubmit'); stopEdit.classList.add('hidden'); calc(); };
+    stopEdit.addEventListener('click', reset);
     const mine = el('div', 'order-mine');
-    const loadMine = async () => {
+    async function loadMine() {
       try {
         const r = await api('/api/ad-orders'); mine.replaceChildren();
+        const top = r.items.reduce((m, it) => Math.max(m, it.updated_at || 0), 0); try { if (top) localStorage.setItem('carem_ord_seen', String(top)); } catch { /* ignore */ } $('orderDot').classList.add('hidden');
         if (!r.items.length) return;
         mine.append(el('b', 'order-mine-h', tr('orderMine')));
-        r.items.forEach((it) => { const row = el('div', 'order-mine-row'); row.append(el('span', '', `#${it.id} · ${it.link} · ${it.qty.toLocaleString('en-US')}`), el('span', 'order-st st-' + it.status, tr('orderSt_' + it.status))); mine.append(row); if (it.admin_note) mine.append(el('div', 'hint small', it.admin_note)); });
+        r.items.forEach((it) => {
+          const row = el('div', 'order-mine-row'); row.append(el('span', '', `#${it.id} · ${it.link} · ${it.qty.toLocaleString('en-US')}`), el('span', 'order-st st-' + it.status, tr('orderSt_' + it.status))); mine.append(row);
+          if (it.admin_note) mine.append(el('div', 'hint small', it.admin_note));
+          if (it.canEdit || it.canCancel) {
+            const act = el('div', 'order-acts');
+            if (it.canEdit) { const eb = el('button', 'btn-orange', tr('orderEdit')); eb.type = 'button'; eb.addEventListener('click', () => { editing = it.id; kind.value = it.kind; link.value = it.link; qty.value = String(it.qty); note.value = it.note || ''; contact.value = it.contact || ''; send.textContent = tr('orderSave'); stopEdit.classList.remove('hidden'); calc(); form.scrollIntoView({ behavior: 'smooth' }); }); act.append(eb); }
+            if (it.canCancel) { const cb = el('button', 'btn-orange', tr('orderCancel')); cb.type = 'button'; cb.addEventListener('click', async () => { if (!window.confirm(tr('orderCancelAsk'))) return; try { await api('/api/ad-order/' + it.id + '/cancel', {}); haptic('success'); loadMine(); } catch (er) { msg.className = 'channel-status-msg err'; msg.textContent = errText(er); } }); act.append(cb); }
+            mine.append(act);
+          }
+        });
       } catch { /* ignore */ }
-    };
+    }
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); send.disabled = true; msg.className = 'channel-status-msg'; msg.textContent = '';
+      const body = { kind: kind.value, link: link.value.trim(), qty: parseInt(qty.value, 10) || 0, note: note.value.trim(), contact: contact.value.trim() };
       try {
-        await api('/api/ad-order', { kind: kind.value, link: link.value.trim(), qty: parseInt(qty.value, 10) || 0, note: note.value.trim() });
-        msg.className = 'channel-status-msg ok'; msg.textContent = tr('orderSent'); link.value = ''; note.value = ''; haptic('success'); loadMine();
+        await api(editing ? '/api/ad-order/' + editing + '/edit' : '/api/ad-order', body);
+        msg.className = 'channel-status-msg ok'; msg.textContent = tr(editing ? 'orderSaved' : 'orderSent'); reset(); haptic('success'); loadMine();
       } catch (er) { msg.className = 'channel-status-msg err'; msg.textContent = errText(er); } finally { send.disabled = false; }
     });
     const mineCh = el('div', 'order-mine'); nodes.push(mineCh);
     nodes.push(form, mine, el('p', 'hint', tr('orderNote')));
     if (o.url) { const b = el('button', 'btn-orange faq-support', tr('orderContact')); b.type = 'button'; b.addEventListener('click', () => openUrl(o.url)); nodes.push(b); }
-    openLotModal(tr('orderBtn'), nodes); loadMine();
+    const back = el('button', 'btn-orange order-back', tr('orderBack')); back.type = 'button'; back.addEventListener('click', () => switchTab('home'));
+    root.append(back, ...nodes); loadMine();
     api('/api/my-channel-orders').then((r) => { if (!r.items.length) return; mineCh.append(el('b', 'order-mine-h', tr('chOrdersTitle'))); r.items.forEach((it) => mineCh.append(orderCard(it))); }).catch(() => { /* ignore */ });
   }
+  // red dot on 📣 when one of my orders changed since I last opened the page
+  async function checkOrderDot() {
+    if (!S || !S.config.order) return;
+    try { const r = await api('/api/ad-orders'); const top = r.items.reduce((m, it) => Math.max(m, it.updated_at || 0), 0); $('orderDot').classList.toggle('hidden', !(top > ordSeen())); } catch { /* ignore */ }
+  }
+  setInterval(() => { if (!document.hidden) checkOrderDot(); }, 90000);
   // progress card of a channel order (used for "my channel orders" and for the owner deep link)
   function orderCard(d) {
     const box = el('div', 'order-card'); box.append(el('b', '', d.channel));
@@ -405,7 +434,7 @@
     try { const d = await api('/api/order/' + encodeURIComponent(token)); openLotModal(tr('chOrdersTitle'), [orderCard(d)]); } catch { /* invalid or revoked link */ }
   }
   { const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || ''; const m = /^o_([A-Za-z0-9_-]{8,64})$/.exec(sp); if (m) { let tries = 0; const iv = setInterval(() => { if (S) { clearInterval(iv); openOwnerOrder(m[1]); } else if (++tries > 40) clearInterval(iv); }, 500); } }
-  if ($('orderHomeBtn')) $('orderHomeBtn').addEventListener('click', openOrder);
+  $('orderBtn').addEventListener('click', openOrder);
   if ($('helpBtn')) $('helpBtn').addEventListener('click', () => { toggleModal(false); openHelp(); });
   const termsLink = $('termsLink');
   if (termsLink) termsLink.addEventListener('click', (e) => { if (tg && tg.openLink) { e.preventDefault(); tg.openLink(location.origin + '/terms.html'); } });
