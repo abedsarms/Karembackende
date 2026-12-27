@@ -64,7 +64,8 @@ const RULES = {
   minWithdraw: 25000,
   spinEarn: 15000,
   refBonus: 200,
-  refAdsNeeded: 5,
+  refAdsNeeded: 5, // tasks (ads + channels + partner apps, all weighted equally) a friend must finish before the inviter is paid
+  refMinAds: 1, // …of which at least this many must be ads (0 = no condition)
   refPct: 10,
   captchaEvery: num(env.CAPTCHA_EVERY, 5),
   sessionMaxAgeMs: 30 * 60 * 1000,
@@ -128,6 +129,7 @@ const streakBonus = (day) => (STREAK.on && day >= 1 ? STREAK.bonuses[Math.min(da
 const cleanMarks = (m, n) => [...new Set((Array.isArray(m) ? m : []).map(Number).filter((x) => Number.isSafeInteger(x) && x >= 1 && x <= n))].sort((a, b) => a - b).slice(0, 8);
 const NSTAT = { daily: 0, risk: 0, adRest: 0, newSub: 0, blocked: 0 };
 const SETTINGS = { spinAdUrl: httpsOrEmpty(env.SPIN_CLAIM_AD_URL) || httpsOrEmpty(env.SPIN_AD_URL), payUrlStars: '{profile}', payUrlGift: '{profile}', orderUrl: '', orderIntro: '', orderPrices: '', orderUnit: 0, orderMin: 100, orderHideDays: 7, supportUrl: '', payEtaH: 48, faq: [] }; // overridden by DB
+const ANN = { popup: null, banner: null }; // in-app announcements: one popup slot + one banner slot (JSON in settings)
 const EARN_KINDS = ['ad', 'sub', 'daily', 'ref_bonus', 'ref_commission', 'captcha', 'partner'];
 const COMMISSION_KINDS = ['ad', 'sub', 'daily'];
 
@@ -147,7 +149,7 @@ CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, username TEXT, first_name TEXT, lang TEXT,
   balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),
   earned_total INTEGER NOT NULL DEFAULT 0, spin_mark INTEGER NOT NULL DEFAULT 0,
-  referrer_id INTEGER, ref_ads INTEGER NOT NULL DEFAULT 0, ref_rewarded INTEGER NOT NULL DEFAULT 0,
+  referrer_id INTEGER, ref_ads INTEGER NOT NULL DEFAULT 0, ref_tasks INTEGER NOT NULL DEFAULT 0, ref_rewarded INTEGER NOT NULL DEFAULT 0,
   claims_since_captcha INTEGER NOT NULL DEFAULT 0,
   captcha_hash TEXT, captcha_exp INTEGER NOT NULL DEFAULT 0, captcha_tries INTEGER NOT NULL DEFAULT 0,
   daily_next_at INTEGER NOT NULL DEFAULT 0,
@@ -179,6 +181,7 @@ CREATE TABLE IF NOT EXISTS ad_orders(
   price REAL NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new', admin_note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ado_user ON ad_orders(user_id);
+CREATE TABLE IF NOT EXISTS ann_seen(user_id INTEGER NOT NULL, slot TEXT NOT NULL, ver INTEGER NOT NULL, seen_at INTEGER NOT NULL, closed_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id,slot,ver));
 CREATE TABLE IF NOT EXISTS images(id TEXT PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS partner_apps(
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '', url TEXT NOT NULL,
@@ -234,6 +237,8 @@ addColumn('tasks', 'order_done_at', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('tasks', 'order_final', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('partner_apps', 'reward', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('partner_apps', 'reward_type', "TEXT NOT NULL DEFAULT 'stars'");
+addColumn('users', 'ref_tasks', 'INTEGER NOT NULL DEFAULT 0');
+db.exec('UPDATE users SET ref_tasks=ref_ads WHERE ref_tasks=0 AND ref_ads>0');
 addColumn('ad_orders', 'contact', "TEXT NOT NULL DEFAULT ''");
 addColumn('ad_orders', 'txid', "TEXT NOT NULL DEFAULT ''");
 addColumn('ad_orders', 'task_key', "TEXT NOT NULL DEFAULT ''");
@@ -362,6 +367,11 @@ function loadTasks() {
   if (st.perTaskLimit !== undefined && Number.isSafeInteger(+st.perTaskLimit) && +st.perTaskLimit > 0) RULES.perTaskLimit = +st.perTaskLimit;
   if (st.windowH !== undefined && Number.isSafeInteger(+st.windowH) && +st.windowH > 0) RULES.windowMs = +st.windowH * H;
   if (st.orderHideDays !== undefined && Number.isSafeInteger(+st.orderHideDays) && +st.orderHideDays >= 0 && +st.orderHideDays <= 365) SETTINGS.orderHideDays = +st.orderHideDays;
+  if (st.refAdsNeeded !== undefined && Number.isSafeInteger(+st.refAdsNeeded) && +st.refAdsNeeded >= 1 && +st.refAdsNeeded <= 1000) RULES.refAdsNeeded = +st.refAdsNeeded;
+  if (st.refMinAds !== undefined && Number.isSafeInteger(+st.refMinAds) && +st.refMinAds >= 0 && +st.refMinAds <= 1000) RULES.refMinAds = +st.refMinAds;
+  if (st.refBonus !== undefined && Number.isSafeInteger(+st.refBonus) && +st.refBonus >= 0 && +st.refBonus <= 1e7) RULES.refBonus = +st.refBonus;
+  if (st.refPct !== undefined && Number.isSafeInteger(+st.refPct) && +st.refPct >= 0 && +st.refPct <= 100) RULES.refPct = +st.refPct;
+  for (const sl of ['popup', 'banner']) if (st['ann_' + sl]) { try { ANN[sl] = JSON.parse(st['ann_' + sl]); } catch { /* ignore */ } }
   if (st.hideDoneH !== undefined && Number.isSafeInteger(+st.hideDoneH) && +st.hideDoneH >= 0 && +st.hideDoneH <= 720) RULES.hideDoneH = +st.hideDoneH;
   if (st.spinEarn !== undefined && Number.isSafeInteger(+st.spinEarn) && +st.spinEarn >= 1) RULES.spinEarn = +st.spinEarn;
   if (st.adsgOn !== undefined) ADSG.on = st.adsgOn === '1';
@@ -583,6 +593,7 @@ function buildState(uid) {
     config: {
       partners: q('SELECT * FROM partner_apps WHERE enabled=1 ORDER BY sort, id').all()
       .map((r) => { const cl = q('SELECT clicked_at, claimed_at FROM partner_claims WHERE user_id=? AND partner_id=?').get(uid, r.id); return { id: r.id, name: r.name, desc: r.descr, url: r.url, img: imgVer('app-' + r.id), reward: r.reward, minSec: r.min_sec, rewardType: r.reward_type === 'coins' ? 'coins' : 'stars', st: cl ? (cl.claimed_at ? 2 : 1) : 0, at: cl ? cl.clicked_at : 0, hidden: !!(cl && cl.claimed_at && RULES.hideDoneH > 0 && t - cl.claimed_at >= RULES.hideDoneH * H) }; }), waitSec: RULES.waitSec, support: { url: SETTINGS.supportUrl, etaH: SETTINGS.payEtaH, faq: SETTINGS.faq },
+      ann: annFor(uid),
       order: SETTINGS.orderIntro || SETTINGS.orderPrices || SETTINGS.orderUnit > 0 ? { unit: SETTINGS.orderUnit, min: SETTINGS.orderMin, intro: SETTINGS.orderIntro, prices: SETTINGS.orderPrices.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 12), url: SETTINGS.orderUrl || SETTINGS.supportUrl } : null, notifAvail: NOTIF.on, minWithdraw: RULES.minWithdraw, payout: { gift: PAYOUT.on.gift, balance: PAYOUT.on.balance, crypto: PAYOUT.on.crypto, rate: PAYOUT.rate, minUsd: PAYOUT.minUsd, nets: Object.keys(CRYPTO_NETS) }, wheel: WHEEL.map((x) => ({ t: x.t, a: x.a })),
       captchaReward: RULES.captchaReward, spinWaitSec: RULES.spinWaitSec, refAdsNeeded: RULES.refAdsNeeded, refBonus: RULES.refBonus, refPct: RULES.refPct,
       prizes: RULES.leaguePrizes, dev: cfg.devMode,
@@ -836,16 +847,7 @@ H_.taskClaim = async (c) => {
     saveLimit(user.id, key, lim);
     if (def.type === 'sub') q('UPDATE task_limits SET paid=?, paid_coins=?, last_check=? WHERE user_id=? AND task=?').run(def.reward, def.rewardType === 'coins' ? 1 : 0, t, user.id, key);
 
-    let activated = user;
-    if (def.type === 'ad') {
-      const adsNow = user.ref_ads + 1;
-      q('UPDATE users SET ref_ads=? WHERE id=?').run(adsNow, user.id);
-      if (user.referrer_id && !user.ref_rewarded && adsNow >= RULES.refAdsNeeded) {
-        q('UPDATE users SET ref_rewarded=1 WHERE id=?').run(user.id);
-        credit(user.referrer_id, 'ref_bonus', RULES.refBonus, String(user.id));
-        activated = { ...user, ref_rewarded: 1 };
-      }
-    }
+    const activated = refTaskDone(user, def.type === 'ad');
     q('UPDATE users SET claims_since_captcha=claims_since_captcha+1 WHERE id=?').run(user.id);
     const halved = !!def.click && !s2.clicked; // must click at least once for the full reward
     const reward = halved ? Math.floor(def.reward / 2) : def.reward;
@@ -1320,7 +1322,7 @@ H_.adminTasks = (c) => {
   }));
   return {
     botLink: cfg.botUsername ? `https://t.me/${cfg.botUsername}?startapp=o_` : '',
-    items, settings: { spinAdUrl: SETTINGS.spinAdUrl, subRecheckMin: Math.round(RULES.subRecheckSec / 60), perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), hideDoneH: RULES.hideDoneH, payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
+    items, settings: { spinAdUrl: SETTINGS.spinAdUrl, subRecheckMin: Math.round(RULES.subRecheckSec / 60), perTaskLimit: RULES.perTaskLimit, windowH: Math.round(RULES.windowMs / H), hideDoneH: RULES.hideDoneH, refAdsNeeded: RULES.refAdsNeeded, refMinAds: RULES.refMinAds, refBonus: RULES.refBonus, refPct: RULES.refPct, payUrlStars: SETTINGS.payUrlStars, payUrlGift: SETTINGS.payUrlGift,
       adsg: { ...ADSG }, notif: { ...NOTIF, stat: NSTAT }, streak: { ...STREAK }, orderUrl: SETTINGS.orderUrl, orderIntro: SETTINGS.orderIntro, orderPrices: SETTINGS.orderPrices, orderUnit: SETTINGS.orderUnit, orderMin: SETTINGS.orderMin, orderHideDays: SETTINGS.orderHideDays, supportUrl: SETTINGS.supportUrl, payEtaH: SETTINGS.payEtaH, faq: SETTINGS.faq, tadsId: TADS.id, tadsCoins: TADS.coins, tadsCooldown: TADS.cooldownSec, tadsDaily: TADS.daily, tadsDebug: TADS.debug, tadsTest: TADS.test, payGift: PAYOUT.on.gift, payBalance: PAYOUT.on.balance, payCrypto: PAYOUT.on.crypto, cryptoRate: PAYOUT.rate, cryptoMinUsd: PAYOUT.minUsd, tadsHookUrl: tadsHookUrl(c.req) }, botConfigured: !!cfg.botToken,
     postbackTemplate: cfg.postbackSecret ? `${baseUrl(c.req)}/api/postback?secret=${cfg.postbackSecret}&sid={sid}` : '',
   };
@@ -1479,6 +1481,71 @@ H_.partnerVisit = (c) => { // S2S: the partner's own app/backend confirms the us
   const r = q('UPDATE partner_claims SET visit_secs=MAX(visit_secs,?), visited_at=? WHERE user_id=? AND partner_id=? AND claimed_at=0').run(secs, now(), uid, p.id);
   return { ok: true, updated: r.changes };
 };
+const ANN_LANGS = ['fa', 'en', 'ar', 'ru'];
+const ANN_TYPES = ['info', 'promo', 'warn'];
+const ANN_ACTIONS = ['none', 'tab', 'order', 'url'];
+const ANN_TABS = ['home', 'partners', 'ref', 'league', 'lottery', 'wheel', 'wallet'];
+function annMap(v, max) { const o = {}; for (const l of ANN_LANGS) o[l] = String((v && v[l]) || '').trim().slice(0, max); return o; }
+function annClean(b, cur) {
+  const type = ANN_TYPES.includes(b.type) ? b.type : 'info';
+  const action = ANN_ACTIONS.includes(b.action) ? b.action : 'none';
+  const url = String(b.url || '').trim(); if (action === 'url' && !isHttps(url)) fail(400, 'BAD_URL');
+  const target = String(b.target || 'home'); if (action === 'tab' && !ANN_TABS.includes(target)) fail(400, 'BAD_ACTION');
+  const num = (v) => { const n = Number(v) || 0; if (!Number.isFinite(n) || n < 0) fail(400, 'BAD_AMOUNT'); return Math.floor(n); };
+  const out = { on: !!b.on, ver: cur ? cur.ver : 0, type, title: annMap(b.title, 60), text: annMap(b.text, 500), btn: annMap(b.btn, 30), action, target, url: action === 'url' ? url : '', start: num(b.start), end: num(b.end) };
+  if (!out.title.en && !out.text.en && !Object.values(out.text).some(Boolean) && !Object.values(out.title).some(Boolean)) fail(400, 'BAD_AMOUNT');
+  const sig = (o) => JSON.stringify([o.type, o.title, o.text, o.btn, o.action, o.target, o.url]);
+  if (!cur || sig(cur) !== sig(out) || b.resend) out.ver = (cur ? cur.ver : 0) + 1; // new content → everybody sees it once more
+  return out;
+}
+/** the announcements this user should see right now (inside the time window and not closed by them) */
+function annFor(uid) {
+  const t = now(); const out = {};
+  for (const sl of ['popup', 'banner']) {
+    const a = ANN[sl]; if (!a || !a.on || (a.start && t < a.start) || (a.end && t >= a.end)) continue;
+    const r = q('SELECT closed_at FROM ann_seen WHERE user_id=? AND slot=? AND ver=?').get(uid, sl, a.ver);
+    if (r && r.closed_at) continue;
+    out[sl] = { ver: a.ver, type: a.type, title: a.title, text: a.text, btn: a.btn, action: a.action, target: a.target, url: a.url };
+  }
+  return out;
+}
+const annSlot = (c) => { const sl = c.params.slot; if (!ANN[sl] && !['popup', 'banner'].includes(sl)) fail(404, 'NOT_FOUND'); return sl; };
+H_.annSeen = (c) => { const sl = annSlot(c); const a = ANN[sl]; if (!a || c.body.ver !== a.ver) return { ok: true }; q('INSERT OR IGNORE INTO ann_seen(user_id,slot,ver,seen_at) VALUES(?,?,?,?)').run(c.user.id, sl, a.ver, now()); return { ok: true }; };
+H_.annClose = (c) => { const sl = annSlot(c); const a = ANN[sl]; if (!a || c.body.ver !== a.ver) return { ok: true }; const t = now(); q('INSERT OR IGNORE INTO ann_seen(user_id,slot,ver,seen_at) VALUES(?,?,?,?)').run(c.user.id, sl, a.ver, t); q('UPDATE ann_seen SET closed_at=? WHERE user_id=? AND slot=? AND ver=?').run(t, c.user.id, sl, a.ver); return { ok: true }; };
+H_.adminAnn = () => {
+  const stats = {}; for (const sl of ['popup', 'banner']) { const a = ANN[sl]; stats[sl] = a ? q('SELECT COUNT(*) v, COALESCE(SUM(closed_at>0),0) c FROM ann_seen WHERE slot=? AND ver=?').get(sl, a.ver) : { v: 0, c: 0 }; }
+  return { popup: ANN.popup, banner: ANN.banner, stats };
+};
+H_.adminAnnSave = (c) => {
+  const sl = c.params.slot; if (!['popup', 'banner'].includes(sl)) fail(404, 'NOT_FOUND');
+  const a = annClean(c.body, ANN[sl]); ANN[sl] = a; saveSetting('ann_' + sl, JSON.stringify(a));
+  logAdmin('announcement', sl, `${a.on ? 'on' : 'off'} v${a.ver} ${a.title.fa || a.title.en || a.text.en || ''}`.slice(0, 200));
+  if (c.body.bot && a.on) queueMicrotask(() => broadcastAnn(a));
+  return { ok: true, ver: a.ver };
+};
+async function broadcastAnn(a) { // also push the message through the bot (only to people who allow bot notifications)
+  if (!cfg.botToken) return;
+  const ids = q('SELECT id, lang FROM users WHERE banned=0 AND flagged=0 AND notif_off=0 AND last_seen>?').all(now() - 30 * 24 * H);
+  let sent = 0;
+  for (const u of ids) {
+    const l = nl(u.lang); const ttl = a.title[l] || a.title.en || ''; const txt = a.text[l] || a.text.en || '';
+    if (!ttl && !txt) continue;
+    try { const r = await tg('sendMessage', { chat_id: u.id, text: (ttl ? '📣 ' + ttl + '\n\n' : '') + txt }); if (r && r.ok) sent++; } catch { /* blocked the bot */ }
+    await sleep(50);
+  }
+  logAdmin('announcement_bot', 'send', `sent ${sent}/${ids.length}`);
+}
+/** a finished task (ad, channel or partner app — equal weight) moves the invited friend towards activating the inviter's bonus */
+function refTaskDone(user, isAd) {
+  const tasksNow = (user.ref_tasks || 0) + 1; const adsNow = (user.ref_ads || 0) + (isAd ? 1 : 0);
+  q('UPDATE users SET ref_tasks=?, ref_ads=? WHERE id=?').run(tasksNow, adsNow, user.id);
+  if (user.referrer_id && !user.ref_rewarded && tasksNow >= RULES.refAdsNeeded && adsNow >= RULES.refMinAds) {
+    q('UPDATE users SET ref_rewarded=1 WHERE id=?').run(user.id);
+    credit(user.referrer_id, 'ref_bonus', RULES.refBonus, String(user.id));
+    return { ...user, ref_tasks: tasksNow, ref_ads: adsNow, ref_rewarded: 1 };
+  }
+  return { ...user, ref_tasks: tasksNow, ref_ads: adsNow };
+}
 H_.partnerClaim = (c) => tx(() => {
   const id = +c.params.id; const t = now();
   const p = q('SELECT * FROM partner_apps WHERE id=? AND enabled=1').get(id); if (!p) fail(404, 'NOT_FOUND');
@@ -1491,6 +1558,7 @@ H_.partnerClaim = (c) => tx(() => {
   if (p.verify === 'postback') { if (row.visit_secs < p.min_sec) fail(409, 'NOT_VISITED'); } // the partner app itself confirmed the visit
   else { const away = c.body.awayMs; if (!Number.isSafeInteger(away) || away < Math.floor(need * 0.9) || away > t - row.clicked_at + 5000) fail(409, 'NOT_AWAY'); } // time spent outside CAReM (reported by the client)
   q('UPDATE partner_claims SET claimed_at=? WHERE user_id=? AND partner_id=? AND claimed_at=0').run(t, c.user.id, id);
+  refTaskDone(q('SELECT * FROM users WHERE id=?').get(c.user.id), false);
   if (p.reward_type === 'coins') {
     q('UPDATE users SET coins=coins+? WHERE id=?').run(p.reward, c.user.id);
     q('INSERT INTO coin_ledger(user_id,kind,amount,ref,created_at) VALUES(?,?,?,?,?)').run(c.user.id, 'partner', p.reward, 'app' + id, t);
@@ -1524,6 +1592,9 @@ H_.adminSettings = (c) => {
   if (c.body.subRecheckMin !== undefined) { const n = c.body.subRecheckMin; if (!Number.isSafeInteger(n) || n < 5 || n > 1440) fail(400, 'BAD_AMOUNT'); RULES.subRecheckSec = n * 60; saveSetting('subRecheckMin', n); }
   if (c.body.perTaskLimit !== undefined) { const n = c.body.perTaskLimit; if (!Number.isSafeInteger(n) || n < 1 || n > 1000) fail(400, 'BAD_AMOUNT'); RULES.perTaskLimit = n; saveSetting('perTaskLimit', n); }
   if (c.body.orderHideDays !== undefined) { const n = c.body.orderHideDays; if (!Number.isSafeInteger(n) || n < 0 || n > 365) fail(400, 'BAD_AMOUNT'); SETTINGS.orderHideDays = n; saveSetting('orderHideDays', n); }
+  for (const [k, lo, hi] of [['refAdsNeeded', 1, 1000], ['refMinAds', 0, 1000], ['refBonus', 0, 1e7], ['refPct', 0, 100]]) {
+    if (c.body[k] !== undefined) { const n = c.body[k]; if (!Number.isSafeInteger(n) || n < lo || n > hi) fail(400, 'BAD_AMOUNT'); RULES[k] = n; saveSetting(k, n); }
+  }
   if (c.body.hideDoneH !== undefined) { const n = c.body.hideDoneH; if (!Number.isSafeInteger(n) || n < 0 || n > 720) fail(400, 'BAD_AMOUNT'); RULES.hideDoneH = n; saveSetting('hideDoneH', n); }
   if (c.body.windowH !== undefined) { const n = c.body.windowH; if (!Number.isSafeInteger(n) || n < 1 || n > 720) fail(400, 'BAD_AMOUNT'); RULES.windowMs = n * H; saveSetting('windowH', n); }
   if (c.body.adsgOn !== undefined) { ADSG.on = !!c.body.adsgOn; saveSetting('adsgOn', ADSG.on ? '1' : '0'); }
@@ -1749,6 +1820,10 @@ const ROUTES = [
   ['POST', /^\/api\/withdraw$/, H_.withdraw, 'user'],
   ['POST', /^\/api\/ad-order$/, H_.adOrderCreate, 'user'],
   ['GET', /^\/api\/ad-orders$/, H_.adOrderList, 'user'],
+  ['POST', /^\/api\/ann\/(?<slot>[a-z]+)\/seen$/, H_.annSeen, 'user'],
+  ['POST', /^\/api\/ann\/(?<slot>[a-z]+)\/close$/, H_.annClose, 'user'],
+  ['GET', /^\/api\/admin\/ann$/, H_.adminAnn, 'admin'],
+  ['POST', /^\/api\/admin\/ann\/(?<slot>[a-z]+)$/, H_.adminAnnSave, 'admin'],
   ['POST', /^\/api\/ad-order\/(?<id>\d+)\/edit$/, H_.adOrderEdit, 'user'],
   ['POST', /^\/api\/ad-order\/(?<id>\d+)\/cancel$/, H_.adOrderCancel, 'user'],
   ['POST', /^\/api\/admin\/ad-orders\/(?<id>\d+)\/create-task$/, H_.adminAdOrderTask, 'admin'],
