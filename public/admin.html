@@ -126,6 +126,19 @@
                     <label>پیش‌فرض: تعداد تبلیغ مجاز برای هر کاربر در هر تسک (هر تبلیغ می‌تواند عدد جداگانه داشته باشد)<input id="setLimit" type="number" min="1" max="1000" dir="ltr" required></label>
                     <label>فاصله‌ی بررسی مجدد عضویت کانال‌ها (دقیقه؛ ۵ تا ۱۴۴۰). کمتر = تشخیص سریع‌تر ترک کانال ولی درخواست بیشتر به تلگرام<input id="setRecheck" type="number" min="5" max="1440" dir="ltr" required></label>
                     <label>پنهان شدن تسک عضویت / اپ همکار انجام‌شده بعد از چند ساعت (۰ = همیشه نمایش داده شود)<input id="setHideDone" type="number" min="0" max="720" dir="ltr" required></label>
+                    <label>کانال اعلام تسک‌های جدید (مثلاً @CaremChannel؛ بات باید ادمین با دسترسی ارسال پیام باشد)<input id="setAnnChan" type="text" dir="ltr" placeholder="@CaremChannel"></label>
+                    <label>زبان پست کانال<select id="setAnnChanLang"><option value="fa+en">فارسی + انگلیسی</option><option value="fa">فقط فارسی</option><option value="en">فقط انگلیسی</option><option value="ar">فقط عربی</option><option value="ru">فقط روسی</option></select></label>
+                    <label class="chk"><input id="setAnnChanOn" type="checkbox"> ارسال خودکار پست برای تسک عضویت / اپ همکار جدید</label>
+                    <label class="chk"><input id="setAnnLeague" type="checkbox"> پست خودکار برندگان لیگ هفتگی</label>
+                    <label class="chk"><input id="setAnnLottery" type="checkbox"> پست خودکار نتیجه قرعه‌کشی جعبه‌ها</label>
+                    <label class="chk"><input id="setAnnWd" type="checkbox"> خلاصه روزانه برداشت‌ها (یک پست در روز)</label>
+                    <label>ساعت ارسال خلاصه روزانه (به وقت تهران، ۰–۲۳)<input id="setAnnWdHour" type="number" min="0" max="23" dir="ltr"></label>
+                    <label>حداقل تعداد برداشت برای ارسال خلاصه<input id="setAnnWdMin" type="number" min="0" dir="ltr"></label>
+                    <label>ساعت سکوت: از (۰–۲۳، به وقت تهران)<input id="setAnnQFrom" type="number" min="0" max="23" dir="ltr"></label>
+                    <label>ساعت سکوت: تا (اگر مساوی «از» باشد، سکوت خاموش است)<input id="setAnnQTo" type="number" min="0" max="23" dir="ltr"></label>
+                    <label>سقف پست «تسک/اپ جدید» در ۲۴ ساعت (۰ = نامحدود؛ مازاد به نوبت می‌رود)<input id="setAnnCap" type="number" min="0" max="100" dir="ltr"></label>
+                    <label class="chk"><input id="setAnnSilent" type="checkbox"> ارسال بی‌صدا (بدون نوتیفیکیشن)</label>
+                    <div><button type="button" class="btn" id="annTestBtn">🧪 ارسال پیام آزمایشی به کانال (اول ذخیره کنید)</button> <button type="button" class="btn" id="annSumBtn">📊 ارسال خلاصه برداشت‌ها همین حالا</button></div>
                     <label>رفرال: تعداد تسک لازم برای فعال شدن دعوت‌شده (تبلیغ، عضویت و اپ همکار هر کدام ۱)<input id="setRefTasks" type="number" min="1" max="1000" dir="ltr" required></label>
                     <label>رفرال: حداقل تعداد تبلیغ در بین آن تسک‌ها (۰ = بدون شرط)<input id="setRefMinAds" type="number" min="0" max="1000" dir="ltr" required></label>
                     <label>رفرال: پاداش دعوت‌کننده (⭐)<input id="setRefBonus" type="number" min="0" max="10000" step="0.001" dir="ltr" required></label>
