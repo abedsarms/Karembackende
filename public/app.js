@@ -536,7 +536,7 @@
     try {
       const { token } = await api('/api/adsgram/start', {});
       await adsgLoad();
-      const ctrl = window.Adsgram.init({ blockId: String(cfg.id), debug: !!cfg.debug });
+      const ctrl = window.Adsgram.init(cfg.debug ? { blockId: String(cfg.id), debug: true, debugBannerType: 'RewardedVideo' } : { blockId: String(cfg.id) });
       let res; try { res = await ctrl.show(); } catch (r) { say(tr('adsgFail') + (cfg.debug && r ? ' [' + (r.description || r.state || JSON.stringify(r)) + ']' : ''), 'err'); return; }
       if (res && res.done === false) { say(tr('adsgFail'), 'err'); return; }
       const r = await api('/api/adsgram/claim', { token });
